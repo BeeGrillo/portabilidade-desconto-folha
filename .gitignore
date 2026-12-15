@@ -25,3 +25,8 @@ replay_pid*
 
 # Maven build output
 **/target/
+
+# Local environment variables and secrets
+.env
+.env.*
+!.env.example

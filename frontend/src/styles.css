@@ -1272,6 +1272,7 @@ tbody tr:hover {
   }
 
   .dashboard-summary {
+    position: relative;
     min-height: 180px;
     padding: 18px;
   }

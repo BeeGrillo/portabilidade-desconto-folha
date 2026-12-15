@@ -22,14 +22,35 @@ services:
       context: ./backend
     environment:
       SPRING_PROFILES_ACTIVE: docker
+      AUTORIZACOES_MOCK_BASE_URL: http://mock-autorizacoes:3001
+      AUTORIZACOES_HMAC_SECRET: "${AUTORIZACOES_HMAC_SECRET:?Defina AUTORIZACOES_HMAC_SECRET antes de iniciar os servicos}"
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-portabilidade}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-app}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-app}
     depends_on:
       db:
         condition: service_healthy
+      mock-autorizacoes:
+        condition: service_healthy
     ports:
       - "8080:8080"
+
+  mock-autorizacoes:
+    build:
+      context: ./mock-autorizacoes
+    environment:
+      AUTORIZACOES_HMAC_SECRET: "${AUTORIZACOES_HMAC_SECRET:?Defina AUTORIZACOES_HMAC_SECRET antes de iniciar os servicos}"
+    ports:
+      - "127.0.0.1:3001:3001"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   frontend:
     build:

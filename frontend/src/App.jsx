@@ -56,18 +56,6 @@ const authorizationData = [
       { dueDate: "2026-12-20", amount: 94.2, status: "ABERTA" },
     ],
   },
-  {
-    authorizationCode: "AUT-2026-0042",
-    beneficiary: "Pedro Alves",
-    beneficiaryCode: "BEN-10004",
-    agreement: "Cielo",
-    agreementId: "conv_cielo_04",
-    startDate: "2025-02-14",
-    payments: [
-      { dueDate: "2027-01-14", amount: 560, status: "ABERTA" },
-      { dueDate: "2026-12-14", amount: 560, status: "ABERTA" },
-    ],
-  },
 ];
 
 const initialRequests = [
@@ -105,7 +93,7 @@ const initialRequests = [
     protocol: "PORT-2026-00942",
     beneficiary: "Pedro Alves",
     beneficiaryCode: "BEN-10004",
-    agreement: "Cielo",
+    agreement: "Porto Seguro",
     openedAt: "2026-12-05",
     updatedAt: "2026-12-13",
     status: "CONFIRMADA",
