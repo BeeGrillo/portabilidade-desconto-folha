@@ -3,8 +3,13 @@ const http = require("node:http");
 
 const PORT = Number(process.env.PORT || 3001);
 const MAX_BODY_BYTES = 16 * 1024;
-const PATH = "/autorizacoes";
+const AUTHORIZATIONS_PATH = "/autorizacoes";
+const PORTABILITIES_PATH = "/portabilidades";
+const AGENDA_PATH = "/agenda";
+const SOLICITATION_STATUS_PATH = "/solicitacoes/status";
+const MOCK_AUTHORIZATION_ID = "d65fcf04-8b78-4e15-8a61-801db924eab2";
 const TIMESTAMP_TOLERANCE_SECONDS = 300;
+const SOLICITATION_PENDING_MILLISECONDS = 5 * 60 * 1000;
 const authorizationData = [
   {
     codigoAutorizacao: "AUT-2026-0081",
@@ -108,9 +113,9 @@ function sendJson(response, statusCode, payload, headers = {}) {
   response.end(body);
 }
 
-function sendSignedJson(response, statusCode, payload, timestamp, messageId, secret) {
+function sendSignedJson(response, statusCode, payload, timestamp, messageId, secret, path) {
   const body = Buffer.from(JSON.stringify(payload), "utf8");
-  const canonicalPrefix = `response\n${statusCode}\n${PATH}\n${timestamp}\n${messageId}\n`;
+  const canonicalPrefix = `response\n${statusCode}\n${path}\n${timestamp}\n${messageId}\n`;
   const signature = `sha256=${createSignature(secret, canonicalPrefix, body).toString("hex")}`;
 
   sendJson(response, statusCode, payload, {
@@ -159,7 +164,34 @@ function parseJsonBody(rawBody) {
   return body;
 }
 
-async function searchAuthorizations(request, response, secret) {
+function readAuthorizationIdentifiers(body) {
+  const { beneficiarioId, convenioId } = body;
+  if (
+    typeof beneficiarioId !== "string"
+    || beneficiarioId.trim() === ""
+    || typeof convenioId !== "string"
+    || convenioId.trim() === ""
+  ) {
+    throw new HttpError(
+      400,
+      "Os campos beneficiarioId e convenioId devem ser strings nao vazias.",
+    );
+  }
+  return {
+    beneficiarioId: beneficiarioId.trim(),
+    convenioId: convenioId.trim(),
+  };
+}
+
+function deterministicUuid(seed) {
+  const bytes = crypto.createHash("sha256").update(seed, "utf8").digest().subarray(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function handleSignedJsonRequest(request, response, secret, path, action) {
   const rawBody = await readRawBody(request);
   const timestamp = request.headers["x-message-timestamp"];
   const messageId = request.headers["x-message-id"];
@@ -171,7 +203,7 @@ async function searchAuthorizations(request, response, secret) {
     throw new HttpError(401, "Identificador da mensagem ausente ou invalido.");
   }
 
-  const requestPrefix = `request\nPOST\n${PATH}\n${timestamp}\n${messageId}\n`;
+  const requestPrefix = `request\nPOST\n${path}\n${timestamp}\n${messageId}\n`;
   if (!signatureMatches(
     secret,
     requestPrefix,
@@ -191,24 +223,16 @@ async function searchAuthorizations(request, response, secret) {
     }
 
     const body = parseJsonBody(rawBody);
-    const { beneficiarioId, convenioId } = body;
-    if (
-      typeof beneficiarioId !== "string"
-      || beneficiarioId.trim() === ""
-      || typeof convenioId !== "string"
-      || convenioId.trim() === ""
-    ) {
-      throw new HttpError(
-        400,
-        "Os campos beneficiarioId e convenioId devem ser strings nao vazias.",
-      );
-    }
-
-    const authorizations = authorizationData.filter(
-      (authorization) => authorization.beneficiarioId === beneficiarioId.trim()
-        && authorization.convenioId === convenioId.trim(),
+    const result = action(body);
+    sendSignedJson(
+      response,
+      result.statusCode,
+      result.payload,
+      timestamp,
+      messageId,
+      secret,
+      path,
     );
-    sendSignedJson(response, 200, { autorizacoes: authorizations }, timestamp, messageId, secret);
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
     sendSignedJson(
@@ -218,8 +242,125 @@ async function searchAuthorizations(request, response, secret) {
       timestamp,
       messageId,
       secret,
+      path,
     );
   }
+}
+
+function searchAuthorizations(request, response, secret) {
+  return handleSignedJsonRequest(
+    request,
+    response,
+    secret,
+    AUTHORIZATIONS_PATH,
+    (body) => {
+      const { beneficiarioId, convenioId } = readAuthorizationIdentifiers(body);
+      const authorizations = authorizationData.filter(
+        (authorization) => authorization.beneficiarioId === beneficiarioId
+          && authorization.convenioId === convenioId,
+      );
+      return { statusCode: 200, payload: { autorizacoes: authorizations } };
+    },
+  );
+}
+
+function createPortability(request, response, secret) {
+  return handleSignedJsonRequest(
+    request,
+    response,
+    secret,
+    PORTABILITIES_PATH,
+    (body) => {
+      readAuthorizationIdentifiers(body);
+      return { statusCode: 201, payload: { autorizacaoId: MOCK_AUTHORIZATION_ID } };
+    },
+  );
+}
+
+function getAgenda(request, response, secret) {
+  return handleSignedJsonRequest(
+    request,
+    response,
+    secret,
+    AGENDA_PATH,
+    (body) => {
+      const { beneficiarioId, convenioId } = readAuthorizationIdentifiers(body);
+      const pair = `${beneficiarioId}\n${convenioId}`;
+      const parcelas = [
+        {
+          parcelaId: deterministicUuid(`${pair}\n1`),
+          convenioId,
+          valor: 248.9,
+          dataDesconto: "2027-01-10",
+          status: "ABERTA",
+        },
+        {
+          parcelaId: deterministicUuid(`${pair}\n2`),
+          convenioId,
+          valor: 248.9,
+          dataDesconto: "2027-02-10",
+          status: "ABERTA",
+        },
+        {
+          parcelaId: deterministicUuid(`${pair}\n3`),
+          convenioId,
+          valor: 248.9,
+          dataDesconto: "2027-03-10",
+          status: "LIQUIDADA",
+        },
+      ];
+      return { statusCode: 200, payload: { parcelas } };
+    },
+  );
+}
+
+function getSolicitationStatus(request, response, secret) {
+  return handleSignedJsonRequest(
+    request,
+    response,
+    secret,
+    SOLICITATION_STATUS_PATH,
+    (body) => {
+      if (
+        !body
+        || typeof body.solicitacaoId !== "string"
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+          .test(body.solicitacaoId)
+        || typeof body.dataSolicitacao !== "string"
+      ) {
+        throw new HttpError(400, "Informe solicitacaoId e dataSolicitacao validos.");
+      }
+
+      const submittedAt = Date.parse(body.dataSolicitacao);
+      if (!Number.isFinite(submittedAt)) {
+        throw new HttpError(400, "dataSolicitacao deve ser uma data ISO valida.");
+      }
+
+      let payload = {
+        solicitacaoId: body.solicitacaoId,
+        status: "PENDENTE",
+        motivoRejeicao: null,
+      };
+      if (Date.now() - submittedAt >= SOLICITATION_PENDING_MILLISECONDS) {
+        const outcome = crypto.createHash("sha256")
+          .update(body.solicitacaoId.toLowerCase(), "utf8")
+          .digest();
+        if (outcome[0] % 2 === 0) {
+          payload = { solicitacaoId: body.solicitacaoId, status: "CONFIRMADA" };
+        } else {
+          payload = {
+            solicitacaoId: body.solicitacaoId,
+            status: "REJEITADA",
+            motivoRejeicao: outcome[1] % 2 === 0
+              ? "Pendências com o convênio atual"
+              : "Pendência de documentos",
+          };
+        }
+      }
+
+      return { statusCode: 200, payload };
+    },
+  );
 }
 
 function createServer({ secret = process.env.AUTORIZACOES_HMAC_SECRET } = {}) {
@@ -235,7 +376,12 @@ function createServer({ secret = process.env.AUTORIZACOES_HMAC_SECRET } = {}) {
       return;
     }
 
-    if (path !== PATH) {
+    if (
+      path !== AUTHORIZATIONS_PATH
+      && path !== PORTABILITIES_PATH
+      && path !== AGENDA_PATH
+      && path !== SOLICITATION_STATUS_PATH
+    ) {
       sendJson(response, 404, { erro: "Rota nao encontrada." });
       return;
     }
@@ -250,14 +396,21 @@ function createServer({ secret = process.env.AUTORIZACOES_HMAC_SECRET } = {}) {
       return;
     }
 
-    searchAuthorizations(request, response, secret).catch((error) => {
+    const handler = path === AUTHORIZATIONS_PATH
+      ? searchAuthorizations
+      : path === PORTABILITIES_PATH
+        ? createPortability
+          : path === AGENDA_PATH
+            ? getAgenda
+            : getSolicitationStatus;
+    handler(request, response, secret).catch((error) => {
       if (error instanceof HttpError) {
         sendJson(response, error.statusCode, { erro: error.message });
         return;
       }
 
-      console.error("Falha inesperada ao consultar autorizacoes.", error);
-      sendJson(response, 500, { erro: "Falha interna ao consultar autorizacoes." });
+      console.error("Falha inesperada ao processar mensagem de autorizacoes.", error);
+      sendJson(response, 500, { erro: "Falha interna ao processar autorizacoes." });
     });
   });
 }

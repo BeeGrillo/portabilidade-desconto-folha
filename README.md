@@ -18,7 +18,15 @@ O ambiente local usa Docker Compose. O backend fica em `backend/` (Spring Boot/M
 
 O PostgreSQL fica disponivel em `localhost:5432`. Por padrao, o Compose usa o banco `portabilidade` e as credenciais locais `app`/`app`. Sobrescreva `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` no ambiente antes de iniciar os servicos para usar outros valores. Esses padroes nao devem ser usados em producao.
 
-Para parar os containers, execute `docker compose down`. Os dados permanecem no volume `postgres_data`.
+## Banco local de validacao
+
+Os scripts SQL em `db/init/` sao montados pelo Compose em `/docker-entrypoint-initdb.d`. Na primeira inicializacao de um diretorio de dados vazio, o PostgreSQL os executa em ordem de nome. `01-schema.sql` cria as tabelas de beneficiarios, contratos, solicitacoes de portabilidade e parcelas, com restricoes e indices. O status das parcelas aceito nesta versao e `ABERTA` ou `LIQUIDADA`.
+
+Essa inicializacao acontece somente quando o diretorio de dados do PostgreSQL esta vazio. O volume `postgres_data` preserva os dados entre reinicializacoes, portanto alteracoes nos scripts nao modificam um banco ja inicializado. Para recriar o banco local e apagar os dados desse volume, execute `docker compose down -v` e depois `docker compose up --build`. Use `-v` somente quando tiver certeza de que pode descartar os dados locais.
+
+Esses scripts sao apenas o bootstrap do ambiente local/dev, nao um mecanismo de atualizacao do schema de producao. Em producao, o backend deve receber a configuracao de conexao da base existente e o schema deve ser provisionado e alterado pelo processo definido para aquele ambiente. As telas do operador ainda usam dados mockados; os registros SQL nao estao conectados a elas.
+
+Para parar os containers sem apagar os dados, execute `docker compose down`.
 
 O endpoint de verificacao do backend responde com HTTP 200 em `http://localhost:8080/health`. Para confirma-lo localmente, execute `curl -i http://localhost:8080/health`.
 
@@ -26,9 +34,13 @@ O frontend apresenta login, dashboard, consulta de autorizacoes e acompanhamento
 
 ## Integridade da consulta de autorizacoes
 
-O frontend deve chamar o backend por `/api/autorizacoes`; o backend consulta o mock e repassa a resposta JSON. Dentro da rede do Compose, o backend acessa o servico `mock-autorizacoes` em `http://mock-autorizacoes:3001/autorizacoes`. A porta `3001` tambem fica publicada localmente para verificacoes.
+O backend expoe `GET /api/autorizacoes?beneficiarioId=...&convenioId=...` para consultar autorizacoes e `POST /api/autorizacoes` para solicitar uma autorizacao de portabilidade. A consulta chama `POST /autorizacoes` no mock e retorna 404 quando nao ha resultados. A criacao valida que `beneficiarioId` e o UUID de um beneficiario local, chama `POST /portabilidades` no mock, grava `autorizacao_id` e `data_autorizacao` no beneficiario e retorna 201 com `{ "autorizacaoId": "..." }`. Dentro da rede do Compose, o backend acessa o servico `mock-autorizacoes` em `http://mock-autorizacoes:3001`. A porta `3001` tambem fica publicada localmente para verificacoes.
 
-O endpoint do backend `POST /api/autorizacoes` recebe `beneficiarioId` e `convenioId` como strings. O mock retorna `{ "autorizacoes": [...] }`; combinacoes sem correspondencia retornam HTTP 200 com uma lista vazia. Os registros sao dados ficticios fixos.
+O endpoint `GET /api/beneficiarios/{beneficiarioId}/agenda` recebe o UUID local do beneficiario e retorna itens com `parcelaId`, `convenioId`, `valor`, `dataDesconto` e `status`. O backend localiza seus contratos, exige que todos usem o mesmo convenio e envia o par `beneficiarioId`/`convenioId` ao mock por `POST /agenda`. O mock retorna uma lista deterministica de parcelas, com ao menos uma `ABERTA`; os demais itens podem estar `ABERTA` ou `LIQUIDADA`. Sem contrato, a API retorna 404; se houver mais de um convenio para o beneficiario, retorna 409.
+
+O mock retorna `{ "autorizacoes": [...] }` para consultas; os registros sao dados ficticios fixos. A criacao no mock retorna um UUID fixo de autorizacao. Os dados da agenda sao deterministicos: o mesmo par beneficiario/convenio produz as mesmas parcelas.
+
+O backend consulta todas as solicitacoes `PENDENTE` a cada minuto (intervalo configuravel por `PORTABILIDADE_SOLICITACOES_INTERVALO_CONSULTA_MS`, em milissegundos). O mock mantem cada solicitacao `PENDENTE` nos primeiros cinco minutos desde `data_solicitacao`; depois disso retorna um resultado terminal deterministico por `solicitacao_id`: `CONFIRMADA` ou `REJEITADA`, com motivo permitido quando rejeitada. Ao confirmar, o backend cria o contrato, consulta a agenda e persiste as parcelas na mesma transacao. Solicitacoes rejeitadas nao criam contrato nem parcelas.
 
 As mensagens entre backend e mock usam HMAC-SHA256 com o segredo compartilhado `AUTORIZACOES_HMAC_SECRET`, que deve ter pelo menos 32 bytes e permanecer fora do controle de versao. A requisicao inclui `X-Message-Timestamp`, `X-Message-Id` e `X-Message-Signature`; a resposta repete o timestamp e o identificador e leva sua propria assinatura. O conteudo assinado e o metodo/caminho, status da resposta, timestamp, identificador e bytes exatos do corpo. Mensagens com timestamp fora da tolerancia de cinco minutos ou assinatura invalida sao rejeitadas. HMAC verifica autenticidade e integridade, mas nao cifra o conteudo.
 

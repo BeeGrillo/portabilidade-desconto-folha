@@ -30,6 +30,35 @@ class HmacMessageSignerTest {
     }
 
     @Test
+    void signsAndVerifiesMessagesForAnotherMockEndpointPath() throws Exception {
+        String path = "/portabilidades";
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        String messageId = UUID.randomUUID().toString();
+        byte[] body = "{\"beneficiarioId\":\"00000000-0000-0000-0000-000000000001\"}"
+                .getBytes(StandardCharsets.UTF_8);
+        String requestCanonical = "request\nPOST\n" + path + "\n"
+                + timestamp + "\n" + messageId + "\n";
+        byte[] responseBody = "{\"autorizacaoId\":\"00000000-0000-0000-0000-000000000002\"}"
+                .getBytes(StandardCharsets.UTF_8);
+        String responseCanonical = "response\n201\n" + path + "\n"
+                + timestamp + "\n" + messageId + "\n";
+        String responseSignature = sign(SECRET, responseCanonical, responseBody);
+
+        assertEquals(
+                sign(SECRET, requestCanonical, body),
+                signer.signRequest(path, timestamp, messageId, body)
+        );
+        assertTrue(signer.verifyResponse(
+                201,
+                path,
+                timestamp,
+                messageId,
+                responseBody,
+                responseSignature
+        ));
+    }
+
+    @Test
     void verifiesAuthenticFreshResponseAndRejectsTamperingOrExpiredTimestamp() throws Exception {
         String timestamp = Long.toString(Instant.now().getEpochSecond());
         String messageId = UUID.randomUUID().toString();

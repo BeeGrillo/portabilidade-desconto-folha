@@ -31,12 +31,27 @@ public class HmacMessageSigner {
     }
 
     public String signRequest(String timestamp, String messageId, byte[] body) {
-        String prefix = "request\nPOST\n" + PATH + "\n" + timestamp + "\n" + messageId + "\n";
+        return signRequest(PATH, timestamp, messageId, body);
+    }
+
+    public String signRequest(String path, String timestamp, String messageId, byte[] body) {
+        String prefix = "request\nPOST\n" + path + "\n" + timestamp + "\n" + messageId + "\n";
         return "sha256=" + HexFormat.of().formatHex(calculateSignature(prefix, body));
     }
 
     public boolean verifyResponse(
             int statusCode,
+            String timestamp,
+            String messageId,
+            byte[] body,
+            String signature
+    ) {
+        return verifyResponse(statusCode, PATH, timestamp, messageId, body, signature);
+    }
+
+    public boolean verifyResponse(
+            int statusCode,
+            String path,
             String timestamp,
             String messageId,
             byte[] body,
@@ -51,7 +66,7 @@ public class HmacMessageSigner {
             return false;
         }
 
-        String prefix = "response\n" + statusCode + "\n" + PATH + "\n"
+        String prefix = "response\n" + statusCode + "\n" + path + "\n"
                 + timestamp + "\n" + messageId + "\n";
         byte[] expected = calculateSignature(prefix, body);
         byte[] received = HexFormat.of().parseHex(matcher.group(1));

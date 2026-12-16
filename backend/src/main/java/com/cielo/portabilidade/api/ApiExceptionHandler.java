@@ -1,6 +1,8 @@
 package com.cielo.portabilidade.api;
 
 import com.cielo.portabilidade.service.AuthorizationServiceException;
+import com.cielo.portabilidade.service.ResourceConflictException;
+import com.cielo.portabilidade.service.ResourceNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -14,6 +16,22 @@ public class ApiExceptionHandler {
             AuthorizationServiceException exception
     ) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(new ApiError(exception.getMessage()));
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ApiError> handleResourceNotFoundException(
+            ResourceNotFoundException exception
+    ) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiError(exception.getMessage()));
+    }
+
+    @ExceptionHandler(ResourceConflictException.class)
+    public ResponseEntity<ApiError> handleResourceConflictException(
+            ResourceConflictException exception
+    ) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ApiError(exception.getMessage()));
     }
 

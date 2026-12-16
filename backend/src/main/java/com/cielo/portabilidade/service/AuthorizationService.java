@@ -1,116 +1,84 @@
 package com.cielo.portabilidade.service;
 
 import com.cielo.portabilidade.api.dto.AuthorizationSearchRequest;
-import com.cielo.portabilidade.security.HmacMessageSigner;
+import com.cielo.portabilidade.api.dto.PortabilityAuthorizationRequest;
+import com.cielo.portabilidade.entity.Beneficiario;
+import com.cielo.portabilidade.repository.BeneficiarioRepository;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.util.UUID;
 
 @Service
 public class AuthorizationService {
 
-    private static final String MOCK_PATH = "/autorizacoes";
+    private static final String SEARCH_PATH = "/autorizacoes";
+    private static final String PORTABILITY_PATH = "/portabilidades";
 
-    private final RestClient restClient;
-    private final ObjectMapper objectMapper;
-    private final HmacMessageSigner signer;
+    private final AuthorizationMockClient mockClient;
+    private final BeneficiarioRepository beneficiarioRepository;
 
     public AuthorizationService(
-            RestClient.Builder restClientBuilder,
-            ObjectMapper objectMapper,
-            HmacMessageSigner signer,
-            @Value("${AUTORIZACOES_MOCK_BASE_URL:http://localhost:3001}") String mockBaseUrl
+            AuthorizationMockClient mockClient,
+            BeneficiarioRepository beneficiarioRepository
     ) {
-        this.restClient = restClientBuilder.baseUrl(mockBaseUrl).build();
-        this.objectMapper = objectMapper;
-        this.signer = signer;
+        this.mockClient = mockClient;
+        this.beneficiarioRepository = beneficiarioRepository;
     }
 
     public byte[] search(AuthorizationSearchRequest request) {
-        byte[] requestBody;
-        try {
-            requestBody = objectMapper.writeValueAsBytes(request);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Nao foi possivel serializar a consulta de autorizacoes.", exception);
+        AuthorizationMockClient.SignedJsonResponse response = mockClient.postSignedJson(
+                SEARCH_PATH,
+                request,
+                200
+        );
+
+        JsonNode authorizations = response.payload().path("autorizacoes");
+        if (!authorizations.isArray()) {
+            throw new AuthorizationServiceException(
+                    "A resposta do sistema de autorizacoes nao possui o formato esperado."
+            );
+        }
+        if (authorizations.isEmpty()) {
+            throw new ResourceNotFoundException("Nenhuma autorizacao encontrada.");
         }
 
-        String timestamp = Long.toString(Instant.now().getEpochSecond());
-        String messageId = UUID.randomUUID().toString();
-        String signature = signer.signRequest(timestamp, messageId, requestBody);
+        return response.body();
+    }
 
-        ResponseEntity<byte[]> upstreamResponse;
-        try {
-            upstreamResponse = restClient.post()
-                    .uri(MOCK_PATH)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .header("X-Message-Timestamp", timestamp)
-                    .header("X-Message-Id", messageId)
-                    .header("X-Message-Signature", signature)
-                    .body(requestBody)
-                    .retrieve()
-                    .toEntity(byte[].class);
-        } catch (RestClientException exception) {
+    public UUID createPortabilityAuthorization(PortabilityAuthorizationRequest request) {
+        Beneficiario beneficiario = beneficiarioRepository.findById(request.beneficiarioId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Beneficiario nao encontrado."
+                ));
+
+        AuthorizationMockClient.SignedJsonResponse response = mockClient.postSignedJson(
+                PORTABILITY_PATH,
+                request,
+                201
+        );
+
+        JsonNode authorizationIdNode = response.payload().get("autorizacaoId");
+        if (authorizationIdNode == null || !authorizationIdNode.isTextual()) {
             throw new AuthorizationServiceException(
-                    "Nao foi possivel obter uma resposta valida do sistema de autorizacoes.",
+                    "O sistema de autorizacoes retornou um identificador invalido."
+            );
+        }
+
+        UUID authorizationId;
+        try {
+            authorizationId = UUID.fromString(authorizationIdNode.textValue());
+        } catch (IllegalArgumentException exception) {
+            throw new AuthorizationServiceException(
+                    "O sistema de autorizacoes retornou um identificador invalido.",
                     exception
             );
         }
 
-        byte[] responseBody = upstreamResponse.getBody();
-        HttpHeaders responseHeaders = upstreamResponse.getHeaders();
-        String responseTimestamp = responseHeaders.getFirst("X-Message-Timestamp");
-        String responseMessageId = responseHeaders.getFirst("X-Message-Id");
-        String responseSignature = responseHeaders.getFirst("X-Message-Signature");
-
-        if (
-                upstreamResponse.getStatusCode().value() != 200
-                || responseBody == null
-                || !timestamp.equals(responseTimestamp)
-                || !messageId.equals(responseMessageId)
-                || !signer.verifyResponse(
-                        upstreamResponse.getStatusCode().value(),
-                        responseTimestamp,
-                        messageId,
-                        responseBody,
-                        responseSignature
-                )
-        ) {
-            throw new AuthorizationServiceException(
-                    "A resposta do sistema de autorizacoes nao passou na verificacao de integridade."
-            );
-        }
-
-        MediaType responseContentType = responseHeaders.getContentType();
-        if (responseContentType == null || !MediaType.APPLICATION_JSON.isCompatibleWith(responseContentType)) {
-            throw new AuthorizationServiceException(
-                    "O sistema de autorizacoes retornou um formato de resposta invalido."
-            );
-        }
-
-        try {
-            JsonNode payload = objectMapper.readTree(responseBody);
-            if (payload == null || !payload.path("autorizacoes").isArray()) {
-                throw new AuthorizationServiceException(
-                        "A resposta do sistema de autorizacoes nao possui o formato esperado."
-                );
-            }
-        } catch (IOException exception) {
-            throw new AuthorizationServiceException(
-                    "O sistema de autorizacoes retornou JSON invalido.",
-                    exception
-            );
-        }
-
-        return responseBody;
+        beneficiario.setAutorizacaoId(authorizationId);
+        beneficiario.setDataAutorizacao(Instant.now());
+        beneficiarioRepository.save(beneficiario);
+        return authorizationId;
     }
 }
