@@ -815,7 +815,7 @@ tbody tr:hover {
 }
 
 .status-confirmada,
-.status-paga {
+.status-liquidada {
   color: #13744e;
   background: #e2f6ec;
 }

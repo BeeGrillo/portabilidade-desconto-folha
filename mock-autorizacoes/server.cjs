@@ -10,24 +10,25 @@ const SOLICITATION_STATUS_PATH = "/solicitacoes/status";
 const MOCK_AUTHORIZATION_ID = "d65fcf04-8b78-4e15-8a61-801db924eab2";
 const TIMESTAMP_TOLERANCE_SECONDS = 300;
 const SOLICITATION_PENDING_MILLISECONDS = 5 * 60 * 1000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const authorizationData = [
   {
     codigoAutorizacao: "AUT-2026-0081",
     beneficiario: "Marina Costa",
-    beneficiarioId: "BEN-10001",
-    convenioId: "conv_bradesco_01",
+    beneficiarioId: "11111111-1111-4111-8111-111111111111",
+    convenioId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     dataInicio: "2023-08-15",
     pagamentosPendentes: [
       { dataVencimento: "2026-12-10", valor: 248.9, status: "ABERTA" },
-      { dataVencimento: "2026-11-10", valor: 248.9, status: "PAGA" },
+      { dataVencimento: "2026-11-10", valor: 248.9, status: "LIQUIDADA" },
       { dataVencimento: "2026-10-10", valor: 248.9, status: "ATRASADA" },
     ],
   },
   {
     codigoAutorizacao: "AUT-2026-0076",
     beneficiario: "Marina Costa",
-    beneficiarioId: "BEN-10001",
-    convenioId: "conv_bradesco_01",
+    beneficiarioId: "11111111-1111-4111-8111-111111111111",
+    convenioId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     dataInicio: "2022-03-01",
     pagamentosPendentes: [
       { dataVencimento: "2027-01-05", valor: 119.5, status: "ABERTA" },
@@ -37,19 +38,19 @@ const authorizationData = [
   {
     codigoAutorizacao: "AUT-2026-0068",
     beneficiario: "Rafael Nunes",
-    beneficiarioId: "BEN-10002",
-    convenioId: "conv_sulameri_02",
+    beneficiarioId: "22222222-2222-4222-8222-222222222222",
+    convenioId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
     dataInicio: "2024-01-22",
     pagamentosPendentes: [
       { dataVencimento: "2026-12-18", valor: 382.75, status: "ABERTA" },
-      { dataVencimento: "2026-11-18", valor: 382.75, status: "PAGA" },
+      { dataVencimento: "2026-11-18", valor: 382.75, status: "LIQUIDADA" },
     ],
   },
   {
     codigoAutorizacao: "AUT-2026-0059",
     beneficiario: "Joana Lima",
-    beneficiarioId: "BEN-10003",
-    convenioId: "conv_portoseg_03",
+    beneficiarioId: "33333333-3333-4333-8333-333333333333",
+    convenioId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
     dataInicio: "2021-11-09",
     pagamentosPendentes: [
       { dataVencimento: "2026-12-20", valor: 94.2, status: "ABERTA" },
@@ -58,8 +59,8 @@ const authorizationData = [
   {
     codigoAutorizacao: "AUT-2026-0042",
     beneficiario: "Pedro Alves",
-    beneficiarioId: "BEN-10004",
-    convenioId: "conv_cielo_04",
+    beneficiarioId: "44444444-4444-4444-8444-444444444444",
+    convenioId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
     dataInicio: "2025-02-14",
     pagamentosPendentes: [
       { dataVencimento: "2027-01-14", valor: 560, status: "ABERTA" },
@@ -168,13 +169,13 @@ function readAuthorizationIdentifiers(body) {
   const { beneficiarioId, convenioId } = body;
   if (
     typeof beneficiarioId !== "string"
-    || beneficiarioId.trim() === ""
+    || !UUID_PATTERN.test(beneficiarioId.trim())
     || typeof convenioId !== "string"
-    || convenioId.trim() === ""
+    || !UUID_PATTERN.test(convenioId.trim())
   ) {
     throw new HttpError(
       400,
-      "Os campos beneficiarioId e convenioId devem ser strings nao vazias.",
+      "Os campos beneficiarioId e convenioId devem ser UUIDs validos.",
     );
   }
   return {

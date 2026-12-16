@@ -2,16 +2,11 @@ package com.cielo.portabilidade.service;
 
 import com.cielo.portabilidade.api.dto.AgendaParcelaResponse;
 import com.cielo.portabilidade.api.dto.SolicitacaoStatusLookupRequest;
-import com.cielo.portabilidade.entity.Contrato;
-import com.cielo.portabilidade.entity.Parcela;
-import com.cielo.portabilidade.entity.SolicitacaoPortabilidade;
 import com.cielo.portabilidade.entity.StatusSolicitacaoPortabilidade;
-import com.cielo.portabilidade.repository.ContratoRepository;
-import com.cielo.portabilidade.repository.ParcelaRepository;
 import com.cielo.portabilidade.repository.SolicitacaoPortabilidadeRepository;
+import com.cielo.portabilidade.repository.SolicitacaoStatusSnapshot;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Set;
@@ -27,41 +22,38 @@ public class SolicitacaoStatusProcessor {
     );
 
     private final SolicitacaoPortabilidadeRepository solicitacaoRepository;
-    private final ContratoRepository contratoRepository;
-    private final ParcelaRepository parcelaRepository;
     private final AuthorizationMockClient mockClient;
     private final AgendaService agendaService;
+    private final SolicitacaoStatusPersistenceService persistenceService;
 
     public SolicitacaoStatusProcessor(
             SolicitacaoPortabilidadeRepository solicitacaoRepository,
-            ContratoRepository contratoRepository,
-            ParcelaRepository parcelaRepository,
             AuthorizationMockClient mockClient,
-            AgendaService agendaService
+            AgendaService agendaService,
+            SolicitacaoStatusPersistenceService persistenceService
     ) {
         this.solicitacaoRepository = solicitacaoRepository;
-        this.contratoRepository = contratoRepository;
-        this.parcelaRepository = parcelaRepository;
         this.mockClient = mockClient;
         this.agendaService = agendaService;
+        this.persistenceService = persistenceService;
     }
 
-    @Transactional
     public void processar(UUID solicitacaoId) {
-        SolicitacaoPortabilidade solicitacao = solicitacaoRepository.findById(solicitacaoId)
+        SolicitacaoStatusSnapshot snapshot = solicitacaoRepository
+                .findPendingStatusSnapshotById(
+                        solicitacaoId,
+                        StatusSolicitacaoPortabilidade.PENDENTE
+                )
                 .orElse(null);
-        if (
-                solicitacao == null
-                || solicitacao.getStatus() != StatusSolicitacaoPortabilidade.PENDENTE
-        ) {
+        if (snapshot == null) {
             return;
         }
 
         JsonNode payload = mockClient.postSignedJson(
                 STATUS_PATH,
                 new SolicitacaoStatusLookupRequest(
-                        solicitacao.getId(),
-                        solicitacao.getDataSolicitacao()
+                        snapshot.solicitacaoId(),
+                        snapshot.dataSolicitacao()
                 ),
                 200
         ).payload();
@@ -72,34 +64,18 @@ public class SolicitacaoStatusProcessor {
             return;
         }
 
-        if (status == StatusSolicitacaoPortabilidade.REJEITADA) {
-            solicitacao.setMotivoRejeicao(motivoRejeicao);
-            solicitacao.setStatus(status);
-            return;
-        }
-
-        Contrato contrato = contratoRepository.saveAndFlush(new Contrato(
-                solicitacao.getConvenioId(),
-                solicitacao.getBeneficiario(),
-                null
-        ));
-        List<AgendaParcelaResponse> agenda = agendaService.getAgenda(
-                solicitacao.getBeneficiario().getId().toString(),
-                solicitacao.getConvenioId()
+        List<AgendaParcelaResponse> agenda = status == StatusSolicitacaoPortabilidade.CONFIRMADA
+                ? agendaService.getAgenda(
+                        snapshot.beneficiarioId().toString(),
+                        snapshot.convenioId()
+                )
+                : List.of();
+        persistenceService.aplicarResultado(
+                solicitacaoId,
+                status,
+                motivoRejeicao,
+                agenda
         );
-        List<Parcela> parcelas = agenda.stream()
-                .map(parcela -> new Parcela(
-                        contrato,
-                        parcela.parcelaId(),
-                        parcela.valor(),
-                        parcela.dataDesconto(),
-                        parcela.status()
-                ))
-                .toList();
-        parcelaRepository.saveAll(parcelas);
-        solicitacao.setContrato(contrato);
-        solicitacao.setMotivoRejeicao(null);
-        solicitacao.setStatus(status);
     }
 
     private StatusSolicitacaoPortabilidade parseStatus(JsonNode payload, UUID expectedId) {

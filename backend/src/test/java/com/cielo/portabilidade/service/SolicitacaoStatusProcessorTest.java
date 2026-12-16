@@ -2,18 +2,13 @@ package com.cielo.portabilidade.service;
 
 import com.cielo.portabilidade.api.dto.AgendaParcelaResponse;
 import com.cielo.portabilidade.api.dto.SolicitacaoStatusLookupRequest;
-import com.cielo.portabilidade.entity.Beneficiario;
-import com.cielo.portabilidade.entity.Contrato;
-import com.cielo.portabilidade.entity.SolicitacaoPortabilidade;
 import com.cielo.portabilidade.entity.StatusParcela;
 import com.cielo.portabilidade.entity.StatusSolicitacaoPortabilidade;
-import com.cielo.portabilidade.repository.ContratoRepository;
-import com.cielo.portabilidade.repository.ParcelaRepository;
 import com.cielo.portabilidade.repository.SolicitacaoPortabilidadeRepository;
+import com.cielo.portabilidade.repository.SolicitacaoStatusSnapshot;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,16 +16,16 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.StreamSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 
 class SolicitacaoStatusProcessorTest {
 
@@ -38,33 +33,33 @@ class SolicitacaoStatusProcessorTest {
             UUID.fromString("7b6fc28e-313a-45d7-b67a-38f5bfc9df04");
     private static final UUID BENEFICIARIO_ID =
             UUID.fromString("48f89b17-e670-4db4-b0cc-a0e16f18cc74");
+    private static final String CONVENIO_ID = "conv_bradesco_01";
+    private static final Instant DATA_SOLICITACAO = Instant.parse("2026-01-10T12:00:00Z");
 
     private final SolicitacaoPortabilidadeRepository solicitacaoRepository =
             mock(SolicitacaoPortabilidadeRepository.class);
-    private final ContratoRepository contratoRepository = mock(ContratoRepository.class);
-    private final ParcelaRepository parcelaRepository = mock(ParcelaRepository.class);
     private final AuthorizationMockClient mockClient = mock(AuthorizationMockClient.class);
     private final AgendaService agendaService = mock(AgendaService.class);
-    private final SolicitacaoPortabilidade solicitacao = new SolicitacaoPortabilidade(
-            "PRT-123",
-            new Beneficiario(BENEFICIARIO_ID, "Teste"),
-            "conv_bradesco_01",
-            StatusSolicitacaoPortabilidade.PENDENTE
-    );
+    private final SolicitacaoStatusPersistenceService persistenceService =
+            mock(SolicitacaoStatusPersistenceService.class);
     private final SolicitacaoStatusProcessor processor = new SolicitacaoStatusProcessor(
             solicitacaoRepository,
-            contratoRepository,
-            parcelaRepository,
             mockClient,
-            agendaService
+            agendaService,
+            persistenceService
     );
 
     @BeforeEach
-    void setUp() throws Exception {
-        ReflectionTestUtils.setField(solicitacao, "id", SOLICITACAO_ID);
-        ReflectionTestUtils.setField(solicitacao, "dataSolicitacao", Instant.now());
-        when(solicitacaoRepository.findById(SOLICITACAO_ID))
-                .thenReturn(Optional.of(solicitacao));
+    void setUp() {
+        when(solicitacaoRepository.findPendingStatusSnapshotById(
+                SOLICITACAO_ID,
+                StatusSolicitacaoPortabilidade.PENDENTE
+        )).thenReturn(Optional.of(new SolicitacaoStatusSnapshot(
+                SOLICITACAO_ID,
+                DATA_SOLICITACAO,
+                BENEFICIARIO_ID,
+                CONVENIO_ID
+        )));
     }
 
     @Test
@@ -75,47 +70,44 @@ class SolicitacaoStatusProcessorTest {
 
         processor.processar(SOLICITACAO_ID);
 
-        assertEquals(StatusSolicitacaoPortabilidade.PENDENTE, solicitacao.getStatus());
-        verify(contratoRepository, never()).saveAndFlush(any());
-        verify(parcelaRepository, never()).saveAll(any());
+        verify(persistenceService, never()).aplicarResultado(any(), any(), any(), any());
+        verify(agendaService, never()).getAgenda(any(), any());
     }
 
     @Test
-    void createsContractAndPersistsScheduleWhenConfirmed() throws Exception {
+    void fetchesStatusAndAgendaBeforePersistingConfirmedSolicitation() throws Exception {
         mockStatus("""
                 {"solicitacaoId":"%s","status":"CONFIRMADA"}
                 """.formatted(SOLICITACAO_ID));
-        when(contratoRepository.saveAndFlush(any(Contrato.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-        when(agendaService.getAgenda(BENEFICIARIO_ID.toString(), "conv_bradesco_01"))
-                .thenReturn(List.of(
-                        new AgendaParcelaResponse(
-                                UUID.randomUUID(),
-                                "conv_bradesco_01",
-                                new BigDecimal("125.50"),
-                                LocalDate.parse("2027-01-10"),
-                                StatusParcela.ABERTA
-                        ),
-                        new AgendaParcelaResponse(
-                                UUID.randomUUID(),
-                                "conv_bradesco_01",
-                                new BigDecimal("125.50"),
-                                LocalDate.parse("2027-02-10"),
-                                StatusParcela.LIQUIDADA
-                        )
-                ));
+        List<AgendaParcelaResponse> agenda = List.of(new AgendaParcelaResponse(
+                UUID.fromString("f4915038-4a63-4a6e-9ef7-04bd4a8f3da1"),
+                CONVENIO_ID,
+                new BigDecimal("125.50"),
+                LocalDate.parse("2027-01-10"),
+                StatusParcela.ABERTA
+        ));
+        when(agendaService.getAgenda(BENEFICIARIO_ID.toString(), CONVENIO_ID))
+                .thenReturn(agenda);
 
         processor.processar(SOLICITACAO_ID);
 
-        assertEquals(StatusSolicitacaoPortabilidade.CONFIRMADA, solicitacao.getStatus());
-        assertEquals("conv_bradesco_01", solicitacao.getContrato().getConvenioId());
-        verify(parcelaRepository).saveAll(argThat(
-                parcelas -> StreamSupport.stream(parcelas.spliterator(), false).count() == 2
-        ));
+        var calls = inOrder(mockClient, agendaService, persistenceService);
+        calls.verify(mockClient).postSignedJson(
+                eq("/solicitacoes/status"),
+                any(SolicitacaoStatusLookupRequest.class),
+                eq(200)
+        );
+        calls.verify(agendaService).getAgenda(BENEFICIARIO_ID.toString(), CONVENIO_ID);
+        calls.verify(persistenceService).aplicarResultado(
+                SOLICITACAO_ID,
+                StatusSolicitacaoPortabilidade.CONFIRMADA,
+                null,
+                agenda
+        );
     }
 
     @Test
-    void storesRejectionReasonWithoutCreatingContract() throws Exception {
+    void sendsRejectionToPersistenceWithoutFetchingAgenda() throws Exception {
         mockStatus("""
                 {"solicitacaoId":"%s","status":"REJEITADA",
                  "motivoRejeicao":"Pendência de documentos"}
@@ -123,10 +115,26 @@ class SolicitacaoStatusProcessorTest {
 
         processor.processar(SOLICITACAO_ID);
 
-        assertEquals(StatusSolicitacaoPortabilidade.REJEITADA, solicitacao.getStatus());
-        assertEquals("Pendência de documentos", solicitacao.getMotivoRejeicao());
-        verify(contratoRepository, never()).saveAndFlush(any());
-        verify(parcelaRepository, never()).saveAll(any());
+        verify(persistenceService).aplicarResultado(
+                SOLICITACAO_ID,
+                StatusSolicitacaoPortabilidade.REJEITADA,
+                "Pendência de documentos",
+                List.of()
+        );
+        verify(agendaService, never()).getAgenda(any(), any());
+    }
+
+    @Test
+    void skipsMockCallsWhenSolicitationIsNotPending() {
+        when(solicitacaoRepository.findPendingStatusSnapshotById(
+                SOLICITACAO_ID,
+                StatusSolicitacaoPortabilidade.PENDENTE
+        )).thenReturn(Optional.empty());
+
+        processor.processar(SOLICITACAO_ID);
+
+        verify(mockClient, never()).postSignedJson(any(), any(), anyInt());
+        verify(persistenceService, never()).aplicarResultado(any(), any(), any(), any());
     }
 
     private void mockStatus(String json) throws Exception {

@@ -5,6 +5,8 @@ const { createServer } = require("../server.cjs");
 
 const SECRET = "a-local-test-secret-with-at-least-32-bytes";
 const MESSAGE_ID = "53e31325-df1c-4bd9-b503-cb46c7e21c33";
+const BENEFICIARIO_ID = "11111111-1111-4111-8111-111111111111";
+const CONVENIO_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 let server;
 let baseUrl;
 
@@ -52,8 +54,8 @@ function postAuthorizations(body, options = {}) {
 
 test("returns mock authorizations for a matching beneficiary and agreement", async () => {
   const requestBody = JSON.stringify({
-    beneficiarioId: "BEN-10001",
-    convenioId: "conv_bradesco_01",
+    beneficiarioId: BENEFICIARIO_ID,
+    convenioId: CONVENIO_ID,
   });
   const response = await postAuthorizations(requestBody);
   const responseBody = Buffer.from(await response.arrayBuffer());
@@ -69,6 +71,8 @@ test("returns mock authorizations for a matching beneficiary and agreement", asy
   assert.equal(messageId, MESSAGE_ID);
   assert.equal(response.headers.get("x-message-signature"), expectedResponseSignature);
   assert.equal(payload.autorizacoes.length, 2);
+  assert.equal(payload.autorizacoes[0].beneficiarioId, BENEFICIARIO_ID);
+  assert.equal(payload.autorizacoes[0].convenioId, CONVENIO_ID);
   assert.deepEqual(Object.keys(payload.autorizacoes[0]), [
     "codigoAutorizacao",
     "beneficiario",
@@ -82,8 +86,8 @@ test("returns mock authorizations for a matching beneficiary and agreement", asy
 
 test("returns the same portability authorization ID for the same request", async () => {
   const body = JSON.stringify({
-    beneficiarioId: "7b6fc28e-313a-45d7-b67a-38f5bfc9df04",
-    convenioId: "conv_bradesco_01",
+    beneficiarioId: BENEFICIARIO_ID,
+    convenioId: CONVENIO_ID,
   });
   const response = await postSigned("/portabilidades", body);
   const responseBody = Buffer.from(await response.arrayBuffer());
@@ -106,8 +110,8 @@ test("returns the same portability authorization ID for the same request", async
 
 test("returns a stable agenda with an open installment for the same beneficiary and agreement", async () => {
   const body = JSON.stringify({
-    beneficiarioId: "7b6fc28e-313a-45d7-b67a-38f5bfc9df04",
-    convenioId: "conv_bradesco_01",
+    beneficiarioId: BENEFICIARIO_ID,
+    convenioId: CONVENIO_ID,
   });
   const response = await postSigned("/agenda", body);
   const payload = await response.json();
@@ -121,7 +125,7 @@ test("returns a stable agenda with an open installment for the same beneficiary 
   assert.ok(payload.parcelas.some((parcela) => parcela.status === "ABERTA"));
   assert.ok(payload.parcelas.every((parcela) => (
     ["ABERTA", "LIQUIDADA"].includes(parcela.status)
-    && parcela.convenioId === "conv_bradesco_01"
+    && parcela.convenioId === CONVENIO_ID
     && /^[0-9a-f-]{36}$/.test(parcela.parcelaId)
     && /^\d{4}-\d{2}-\d{2}$/.test(parcela.dataDesconto)
   )));
@@ -174,7 +178,7 @@ test("returns the same terminal status and rejection reason for an old solicitat
 test("rejects portability requests with missing required fields", async () => {
   const response = await postSigned("/portabilidades", JSON.stringify({
     beneficiarioId: "",
-    convenioId: "conv_bradesco_01",
+    convenioId: CONVENIO_ID,
   }));
 
   assert.equal(response.status, 400);
@@ -183,8 +187,8 @@ test("rejects portability requests with missing required fields", async () => {
 
 test("returns an empty authorization list when there is no match", async () => {
   const response = await postAuthorizations(JSON.stringify({
-    beneficiarioId: "BEN-00000",
-    convenioId: "conv_bradesco_01",
+    beneficiarioId: "99999999-9999-4999-8999-999999999999",
+    convenioId: CONVENIO_ID,
   }));
 
   assert.equal(response.status, 200);
@@ -198,7 +202,7 @@ test("rejects malformed JSON and missing required fields with signed errors", as
 
   const invalidFieldsResponse = await postAuthorizations(JSON.stringify({
     beneficiarioId: "",
-    convenioId: "conv_bradesco_01",
+    convenioId: CONVENIO_ID,
   }));
   assert.equal(invalidFieldsResponse.status, 400);
 });
@@ -212,8 +216,8 @@ test("rejects requests that are not JSON", async () => {
 
 test("rejects invalid signatures and expired timestamps", async () => {
   const body = JSON.stringify({
-    beneficiarioId: "BEN-10001",
-    convenioId: "conv_bradesco_01",
+    beneficiarioId: BENEFICIARIO_ID,
+    convenioId: CONVENIO_ID,
   });
   const invalidSignatureResponse = await postAuthorizations(body, {
     signature: `sha256=${"0".repeat(64)}`,

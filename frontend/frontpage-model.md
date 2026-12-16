@@ -23,23 +23,11 @@ formulário de consulta:
     input: 
         nome: codigo_beneficiario
         label:"Código do usuário"
-        type: string
-    select:
+        type: string (UUID)
+    input:
         nome: convenio
-        label: "Convênio atual"
-        type:
-            opject:
-                label: Bradesco
-                value: conv_bradesco_01
-
-                label: Sulamérica
-                value: conv_sulameri_02
-
-                label: Porto Seguro
-                value: conv_portoseg_03
-
-                label: Cielo
-                value: conv_cielo_04
+        label: "Código do convênio"
+        type: string (UUID)
     submit: buscar
 
 Exibir lista com autorizações.
@@ -50,13 +38,13 @@ Se não houver resultados: exibir mensagem "Não foram encontrados convênios"
 ## Tela de exibição da autorização
 
 Dados da autorização:
-    Pessoa Beneficiada: string
-    Código Beneficiada: string
+    Pessoa Beneficiada: string (UUID)
+    Código Beneficiada: string (UUID)
     Data início: Date YYYY-MM-DD
     Pagamentos pendentes: table
         Data de vencimento: YYYY-MM-DD
-        Valor (R$): BigDecimal
-        Status: "ABERTA" | "PAGA" | "ATRASADA"
+        Valor (R$): float(5,2)
+        Status: "ABERTA" | "LIQUIDADA" | "ATRASADA"
     
     Botão de ação: Solicitar Portabilidade
 
@@ -71,12 +59,12 @@ formulário de consulta:
     submit: Buscar
 
 Exibir lista com solicitações
-    Beneficiário: string
+    Beneficiário: string (UUID)
     Data de Solicitação: Date YYYY-MM-DD
     Data de Atualização: Date YYYY-MM-DD
     Status: { "PENDENTE" | "CONFIRMADA" | "REJEITADA" }
     Motivo Rejeição: "string ou null"
 
-Estado inicial: exibir 5 solicitações com status alterado mais recentemente
+Estado inicial: exibir até 5 solicitações, se houver, com status alterado mais recentemente
 Após consulta: exibir lista com resultados
-Se não houver resultados: exibir mensagem "Não há solicitação com esse protocolo"
+Se não houver resultados: exibir mensagem "Não há solicitação para ser exibida"

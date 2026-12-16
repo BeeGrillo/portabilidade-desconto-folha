@@ -51,6 +51,13 @@ class AgendaServiceTest {
                     "valor":248.90,
                     "dataDesconto":"2027-02-10",
                     "status":"LIQUIDADA"
+                  },
+                  {
+                    "parcelaId":"a222f277-a6ca-49a6-b783-a753a9b458a8",
+                    "convenioId":"conv_bradesco_01",
+                    "valor":248.90,
+                    "dataDesconto":"2027-03-10",
+                    "status":"ATRASADA"
                   }
                 ]}
                 """;
@@ -99,13 +106,14 @@ class AgendaServiceTest {
 
         List<AgendaParcelaResponse> result = service.getAgenda(beneficiaryId);
 
-        assertEquals(2, result.size());
+        assertEquals(3, result.size());
         assertEquals(
                 LocalDate.parse("2027-01-10"),
                 result.getFirst().dataDesconto()
         );
         assertEquals(StatusParcela.ABERTA, result.getFirst().status());
-        assertEquals(StatusParcela.LIQUIDADA, result.getLast().status());
+        assertEquals(StatusParcela.LIQUIDADA, result.get(1).status());
+        assertEquals(StatusParcela.ATRASADA, result.getLast().status());
         server.verify();
     }
 

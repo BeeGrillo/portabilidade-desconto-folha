@@ -68,7 +68,7 @@ CREATE TABLE parcela (
     CONSTRAINT parcela_externa_por_contrato_unique
         UNIQUE (contrato_id, parcela_externa_id),
     CONSTRAINT parcela_status_check
-        CHECK (status IN ('ABERTA', 'LIQUIDADA'))
+        CHECK (status IN ('ABERTA', 'LIQUIDADA', 'ATRASADA'))
 );
 
 CREATE INDEX parcela_contrato_data_desconto_idx

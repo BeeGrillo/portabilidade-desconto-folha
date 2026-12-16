@@ -1,68 +1,10 @@
 import React, { useMemo, useState } from "react";
 
-const agreements = [
-  { label: "Bradesco", value: "conv_bradesco_01" },
-  { label: "Sulamérica", value: "conv_sulameri_02" },
-  { label: "Porto Seguro", value: "conv_portoseg_03" },
-  { label: "Cielo", value: "conv_cielo_04" },
-];
-
-const authorizationData = [
-  {
-    authorizationCode: "AUT-2026-0081",
-    beneficiary: "Marina Costa",
-    beneficiaryCode: "BEN-10001",
-    agreement: "Bradesco",
-    agreementId: "conv_bradesco_01",
-    startDate: "2023-08-15",
-    payments: [
-      { dueDate: "2026-12-10", amount: 248.9, status: "ABERTA" },
-      { dueDate: "2026-11-10", amount: 248.9, status: "PAGA" },
-      { dueDate: "2026-10-10", amount: 248.9, status: "ATRASADA" },
-    ],
-  },
-  {
-    authorizationCode: "AUT-2026-0076",
-    beneficiary: "Marina Costa",
-    beneficiaryCode: "BEN-10001",
-    agreement: "Bradesco",
-    agreementId: "conv_bradesco_01",
-    startDate: "2022-03-01",
-    payments: [
-      { dueDate: "2027-01-05", amount: 119.5, status: "ABERTA" },
-      { dueDate: "2026-12-05", amount: 119.5, status: "ABERTA" },
-    ],
-  },
-  {
-    authorizationCode: "AUT-2026-0068",
-    beneficiary: "Rafael Nunes",
-    beneficiaryCode: "BEN-10002",
-    agreement: "Sulamérica",
-    agreementId: "conv_sulameri_02",
-    startDate: "2024-01-22",
-    payments: [
-      { dueDate: "2026-12-18", amount: 382.75, status: "ABERTA" },
-      { dueDate: "2026-11-18", amount: 382.75, status: "PAGA" },
-    ],
-  },
-  {
-    authorizationCode: "AUT-2026-0059",
-    beneficiary: "Joana Lima",
-    beneficiaryCode: "BEN-10003",
-    agreement: "Porto Seguro",
-    agreementId: "conv_portoseg_03",
-    startDate: "2021-11-09",
-    payments: [
-      { dueDate: "2026-12-20", amount: 94.2, status: "ABERTA" },
-    ],
-  },
-];
-
 const initialRequests = [
   {
     protocol: "PORT-2026-00954",
     beneficiary: "Marina Costa",
-    beneficiaryCode: "BEN-10001",
+    beneficiaryCode: "11111111-1111-4111-8111-111111111111",
     agreement: "Bradesco",
     openedAt: "2026-12-11",
     updatedAt: "2026-12-15",
@@ -72,7 +14,7 @@ const initialRequests = [
   {
     protocol: "PORT-2026-00951",
     beneficiary: "Rafael Nunes",
-    beneficiaryCode: "BEN-10002",
+    beneficiaryCode: "22222222-2222-4222-8222-222222222222",
     agreement: "Sulamérica",
     openedAt: "2026-12-10",
     updatedAt: "2026-12-15",
@@ -82,17 +24,17 @@ const initialRequests = [
   {
     protocol: "PORT-2026-00947",
     beneficiary: "Joana Lima",
-    beneficiaryCode: "BEN-10003",
+    beneficiaryCode: "33333333-3333-4333-8333-333333333333",
     agreement: "Porto Seguro",
     openedAt: "2026-12-08",
     updatedAt: "2026-12-14",
     status: "REJEITADA",
-    rejectionReason: "Dados cadastrais divergentes.",
+    rejectionReason: "Pendência de documentos",
   },
   {
     protocol: "PORT-2026-00942",
     beneficiary: "Pedro Alves",
-    beneficiaryCode: "BEN-10004",
+    beneficiaryCode: "44444444-4444-4444-8444-444444444444",
     agreement: "Porto Seguro",
     openedAt: "2026-12-05",
     updatedAt: "2026-12-13",
@@ -102,7 +44,7 @@ const initialRequests = [
   {
     protocol: "PORT-2026-00938",
     beneficiary: "Camila Rocha",
-    beneficiaryCode: "BEN-10005",
+    beneficiaryCode: "55555555-5555-4555-8555-555555555555",
     agreement: "Bradesco",
     openedAt: "2026-12-02",
     updatedAt: "2026-12-12",
@@ -112,6 +54,10 @@ const initialRequests = [
 ];
 
 const monthlyValues = [76, 124, 92, 148, 116];
+const UUID_HTML_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const parcelStatuses = new Set(["ABERTA", "LIQUIDADA", "ATRASADA"]);
 
 function Icon({ name, className = "" }) {
   const paths = {
@@ -196,6 +142,31 @@ function formatCurrency(value) {
     style: "currency",
     currency: "BRL",
   }).format(value);
+}
+
+function isAuthorization(value) {
+  return value
+    && typeof value.codigoAutorizacao === "string"
+    && typeof value.beneficiario === "string"
+    && uuidPattern.test(value.beneficiarioId)
+    && uuidPattern.test(value.convenioId)
+    && typeof value.dataInicio === "string"
+    && datePattern.test(value.dataInicio)
+    && Array.isArray(value.pagamentosPendentes)
+    && value.pagamentosPendentes.every((payment) => (
+      payment
+      && typeof payment.dataVencimento === "string"
+      && datePattern.test(payment.dataVencimento)
+      && typeof payment.valor === "number"
+      && parcelStatuses.has(payment.status)
+    ));
+}
+
+async function getApiError(response) {
+  const payload = await response.json().catch(() => null);
+  return typeof payload?.erro === "string"
+    ? payload.erro
+    : `A API retornou HTTP ${response.status}.`;
 }
 
 function LoginScreen({ onLogin }) {
@@ -453,22 +424,48 @@ function Dashboard({ requests, onNavigate }) {
 }
 
 function AuthorizationSearch({ onViewAuthorization }) {
-  const [beneficiaryCode, setBeneficiaryCode] = useState("");
-  const [agreementId, setAgreementId] = useState("");
-  const [search, setSearch] = useState(null);
+  const [beneficiarioId, setBeneficiarioId] = useState("");
+  const [convenioId, setConvenioId] = useState("");
+  const [results, setResults] = useState([]);
+  const [searched, setSearched] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const results = useMemo(() => {
-    if (!search) return [];
-    const query = search.beneficiaryCode.trim().toLocaleLowerCase("pt-BR");
-    return authorizationData.filter((authorization) => (
-      authorization.beneficiaryCode.toLocaleLowerCase("pt-BR").includes(query)
-      && authorization.agreementId === search.agreementId
-    ));
-  }, [search]);
-
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    setSearch({ beneficiaryCode, agreementId });
+    setSearched(true);
+    setLoading(true);
+    setError("");
+    setResults([]);
+
+    const query = new URLSearchParams({
+      beneficiarioId: beneficiarioId.trim(),
+      convenioId: convenioId.trim(),
+    });
+
+    try {
+      const response = await fetch(`/api/autorizacoes?${query}`);
+      if (response.status === 404) return;
+      if (!response.ok) throw new Error(await getApiError(response));
+
+      const payload = await response.json();
+      if (
+        !payload
+        || !Array.isArray(payload.autorizacoes)
+        || !payload.autorizacoes.every(isAuthorization)
+      ) {
+        throw new Error("A API retornou autorizações em formato inválido.");
+      }
+      setResults(payload.autorizacoes);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Não foi possível consultar as autorizações.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -481,46 +478,45 @@ function AuthorizationSearch({ onViewAuthorization }) {
       <section className="panel search-panel">
         <form className="search-form" onSubmit={handleSubmit}>
           <div className="field-group">
-            <label htmlFor="codigo_beneficiario">Código do usuário</label>
+            <label htmlFor="beneficiarioId">Código do beneficiário</label>
             <input
-              id="codigo_beneficiario"
-              name="codigo_beneficiario"
+              id="beneficiarioId"
+              name="beneficiarioId"
               type="text"
-              placeholder="Ex.: BEN-10001"
-              value={beneficiaryCode}
-              onChange={(event) => setBeneficiaryCode(event.target.value)}
+              placeholder="11111111-1111-4111-8111-111111111111"
+              pattern={UUID_HTML_PATTERN}
+              value={beneficiarioId}
+              onChange={(event) => setBeneficiarioId(event.target.value)}
               required
             />
           </div>
           <div className="field-group">
-            <label htmlFor="convenio">Convênio atual</label>
-            <select
-              id="convenio"
-              name="convenio"
-              value={agreementId}
-              onChange={(event) => setAgreementId(event.target.value)}
+            <label htmlFor="convenioId">Código do convênio</label>
+            <input
+              id="convenioId"
+              name="convenioId"
+              type="text"
+              placeholder="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+              pattern={UUID_HTML_PATTERN}
+              value={convenioId}
+              onChange={(event) => setConvenioId(event.target.value)}
               required
-            >
-              <option value="" disabled>Selecione um convênio</option>
-              {agreements.map((agreement) => (
-                <option key={agreement.value} value={agreement.value}>
-                  {agreement.label}
-                </option>
-              ))}
-            </select>
+            />
           </div>
-          <button className="primary-button search-submit" type="submit">
-            <Icon name="search" /> Buscar
+          <button className="primary-button search-submit" type="submit" disabled={loading}>
+            <Icon name="search" /> {loading ? "Consultando..." : "Buscar"}
           </button>
         </form>
       </section>
 
-      {search && results.length > 0 && (
+      {error && <div className="notice-banner" role="alert">{error}</div>}
+
+      {searched && !loading && !error && results.length > 0 && (
         <section className="panel table-panel results-panel" aria-live="polite">
           <div className="panel-heading">
             <div>
               <h2>Autorizações encontradas</h2>
-              <p>{results.length} resultado(s) para o código informado</p>
+              <p>{results.length} resultado(s) para o beneficiário informado</p>
             </div>
             <span className="result-count">{results.length}</span>
           </div>
@@ -537,11 +533,11 @@ function AuthorizationSearch({ onViewAuthorization }) {
               </thead>
               <tbody>
                 {results.map((authorization) => (
-                  <tr key={authorization.authorizationCode}>
-                    <td className="code-cell">{authorization.authorizationCode}</td>
-                    <td>{authorization.beneficiary}</td>
-                    <td>{authorization.agreement}</td>
-                    <td>{authorization.startDate}</td>
+                  <tr key={authorization.codigoAutorizacao}>
+                    <td className="code-cell">{authorization.codigoAutorizacao}</td>
+                    <td>{authorization.beneficiario}</td>
+                    <td className="code-cell">{authorization.convenioId}</td>
+                    <td>{formatDate(authorization.dataInicio)}</td>
                     <td className="action-cell">
                       <button
                         className="table-action"
@@ -559,24 +555,60 @@ function AuthorizationSearch({ onViewAuthorization }) {
         </section>
       )}
 
-      {search && results.length === 0 && (
+      {searched && !loading && !error && results.length === 0 && (
         <section className="empty-state panel" aria-live="polite">
           <span className="empty-icon"><Icon name="search" /></span>
           <h2>Não foram encontrados convênios</h2>
-          <p>Confira o código do usuário e o convênio selecionado e tente novamente.</p>
+          <p>Confira os códigos informados e tente novamente.</p>
         </section>
       )}
     </>
   );
 }
 
-function AuthorizationDetail({ authorization, onBack, onRequestPortability }) {
+function AuthorizationDetail({ authorization, onBack }) {
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState("");
+  const [requestError, setRequestError] = useState(false);
+
+  async function requestPortabilityAuthorization() {
+    setSubmitting(true);
+    setMessage("");
+    setRequestError(false);
+    try {
+      const response = await fetch("/api/autorizacoes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          beneficiarioId: authorization.beneficiarioId,
+          convenioId: authorization.convenioId,
+        }),
+      });
+      if (!response.ok) throw new Error(await getApiError(response));
+
+      const payload = await response.json();
+      if (!uuidPattern.test(payload?.autorizacaoId)) {
+        throw new Error("A API retornou um identificador de autorização inválido.");
+      }
+      setMessage(`Autorização solicitada. Identificador: ${payload.autorizacaoId}`);
+    } catch (requestFailure) {
+      setRequestError(true);
+      setMessage(
+        requestFailure instanceof Error
+          ? requestFailure.message
+          : "Não foi possível solicitar a autorização.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <>
       <PageHeading
         eyebrow="DETALHES DA AUTORIZAÇÃO"
         title="Dados da autorização"
-        description={`Autorização ${authorization.authorizationCode}`}
+        description={`Autorização ${authorization.codigoAutorizacao}`}
       >
         <button className="secondary-button back-button" type="button" onClick={onBack}>
           <Icon name="back" /> Voltar à consulta
@@ -589,24 +621,24 @@ function AuthorizationDetail({ authorization, onBack, onRequestPortability }) {
             <h2>Dados da pessoa beneficiada</h2>
             <p>Informações vinculadas à autorização selecionada</p>
           </div>
-          <span className="detail-agreement">{authorization.agreement}</span>
+          <span className="detail-agreement">{authorization.convenioId}</span>
         </div>
         <div className="detail-fields">
           <div className="detail-field">
             <span>Pessoa beneficiada</span>
-            <strong>{authorization.beneficiary}</strong>
+            <strong>{authorization.beneficiario}</strong>
           </div>
           <div className="detail-field">
             <span>Código beneficiada</span>
-            <strong className="code-cell">{authorization.beneficiaryCode}</strong>
+            <strong className="code-cell">{authorization.beneficiarioId}</strong>
           </div>
           <div className="detail-field">
             <span>Data início</span>
-            <strong>{authorization.startDate}</strong>
+            <strong>{formatDate(authorization.dataInicio)}</strong>
           </div>
           <div className="detail-field">
             <span>Código da autorização</span>
-            <strong className="code-cell">{authorization.authorizationCode}</strong>
+            <strong className="code-cell">{authorization.codigoAutorizacao}</strong>
           </div>
         </div>
       </section>
@@ -617,7 +649,7 @@ function AuthorizationDetail({ authorization, onBack, onRequestPortability }) {
             <h2>Pagamentos pendentes</h2>
             <p>Parcelas e situação atual dos pagamentos vinculados</p>
           </div>
-          <span className="result-count">{authorization.payments.length}</span>
+          <span className="result-count">{authorization.pagamentosPendentes.length}</span>
         </div>
         <div className="table-scroll">
           <table>
@@ -629,10 +661,10 @@ function AuthorizationDetail({ authorization, onBack, onRequestPortability }) {
               </tr>
             </thead>
             <tbody>
-              {authorization.payments.map((payment) => (
-                <tr key={`${authorization.authorizationCode}-${payment.dueDate}`}>
-                  <td>{payment.dueDate}</td>
-                  <td>{formatCurrency(payment.amount)}</td>
+              {authorization.pagamentosPendentes.map((payment) => (
+                <tr key={`${authorization.codigoAutorizacao}-${payment.dataVencimento}`}>
+                  <td>{formatDate(payment.dataVencimento)}</td>
+                  <td>{formatCurrency(payment.valor)}</td>
                   <td><StatusBadge status={payment.status} /></td>
                 </tr>
               ))}
@@ -646,11 +678,17 @@ function AuthorizationDetail({ authorization, onBack, onRequestPortability }) {
         <button
           className="primary-button"
           type="button"
-          onClick={() => onRequestPortability(authorization)}
+          onClick={requestPortabilityAuthorization}
+          disabled={submitting}
         >
-          Solicitar Portabilidade <Icon name="arrow" />
+          {submitting ? "Solicitando..." : "Solicitar Portabilidade"} <Icon name="arrow" />
         </button>
       </div>
+      {message && (
+        <div className="notice-banner" role={requestError ? "alert" : "status"}>
+          {message}
+        </div>
+      )}
     </>
   );
 }
@@ -790,7 +828,7 @@ function TrackingScreen({ requests, onSearchSubmitted, notice, onDismissNotice }
 export default function App() {
   const [activeScreen, setActiveScreen] = useState("login");
   const [selectedAuthorization, setSelectedAuthorization] = useState(null);
-  const [requests, setRequests] = useState(initialRequests);
+  const requests = initialRequests;
   const [notice, setNotice] = useState("");
 
   function navigate(screen) {
@@ -802,27 +840,6 @@ export default function App() {
     setNotice("");
     setSelectedAuthorization(null);
     setActiveScreen("login");
-  }
-
-  function handleRequestPortability(authorization) {
-    const today = new Date().toISOString().slice(0, 10);
-    const nextNumber = String(1000 + requests.length + 1).padStart(5, "0");
-    const protocol = `PORT-${new Date().getFullYear()}-${nextNumber}`;
-    const request = {
-      protocol,
-      beneficiary: authorization.beneficiary,
-      beneficiaryCode: authorization.beneficiaryCode,
-      agreement: authorization.agreement,
-      openedAt: today,
-      updatedAt: today,
-      status: "PENDENTE",
-      rejectionReason: null,
-    };
-
-    setRequests((current) => [request, ...current]);
-    setNotice(`Solicitação criada. Protocolo: ${protocol}`);
-    setSelectedAuthorization(null);
-    setActiveScreen("tracking");
   }
 
   if (activeScreen === "login") {
@@ -852,7 +869,6 @@ export default function App() {
           <AuthorizationDetail
             authorization={selectedAuthorization}
             onBack={() => navigate("authorizations")}
-            onRequestPortability={handleRequestPortability}
           />
         )}
         {activeScreen === "tracking" && (
