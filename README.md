@@ -44,6 +44,46 @@ Para parar os servicos sem remover os dados:
 docker compose down
 ```
 
+### Executar componentes individualmente
+
+Para executar os processos fora do Compose, instale Java 21 e Maven para o backend, Node.js 22 e npm para o frontend e mock, e mantenha um PostgreSQL acessivel. O banco local pode continuar no Compose:
+
+```sh
+docker compose up -d db
+```
+
+Gere um segredo com `openssl rand -hex 32` e use o mesmo valor no backend e no mock. Nos comandos abaixo, substitua `<segredo-gerado>` por esse valor. Se tiver alterado as credenciais do PostgreSQL, atualize tambem as variaveis de conexao. O banco precisa estar inicializado; se o volume ja existia antes das alteracoes de schema, aplique a migracao descrita em [Banco de dados local](#banco-de-dados-local).
+
+**Terminal 1: mock da Central de Convenios**
+
+```sh
+cd mock-autorizacoes
+export AUTORIZACOES_HMAC_SECRET="<segredo-gerado>"
+node server.cjs
+```
+
+**Terminal 2: backend**
+
+```sh
+cd backend
+export AUTORIZACOES_HMAC_SECRET="<segredo-gerado>"
+export AUTORIZACOES_MOCK_BASE_URL="http://localhost:3001"
+export SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5432/portabilidade"
+export SPRING_DATASOURCE_USERNAME="app"
+export SPRING_DATASOURCE_PASSWORD="app"
+mvn spring-boot:run
+```
+
+**Terminal 3: frontend para desenvolvimento visual**
+
+```sh
+cd frontend
+npm ci
+npm run dev -- --host 0.0.0.0
+```
+
+O Vite disponibiliza a interface em `http://localhost:5173`. Essa execucao isolada serve a interface, mas o Vite nao tem proxy `/api` configurado neste projeto. Para testar o fluxo integrado do navegador com o backend, use o Compose: o frontend servido pelo Nginx encaminha `/api` ao backend. O mock independente fica disponivel em `http://localhost:3001/health`.
+
 ## Banco de dados local
 
 Na primeira inicializacao com o volume vazio, o PostgreSQL executa os scripts de `db/init/` em ordem de nome. O schema atual cria as tabelas `beneficiario`, `contrato`, `solicitacao_portabilidade` e `parcela`, com chaves, restricoes e indices. Os scripts criam a estrutura, mas nao inserem beneficiarios de exemplo.
@@ -57,6 +97,30 @@ docker compose exec -T db psql -U "${POSTGRES_USER:-app}" -d "${POSTGRES_DB:-por
 Essa migracao e aditiva e tenta preencher `beneficiario.convenio_id` a partir de contratos/solicitacoes antigas quando ha somente um convenio conhecido. Beneficiarios sem esse historico precisam ter o convenio informado no cadastro local. Para apagar o banco local e recria-lo, execute `docker compose down -v` e depois `docker compose up --build`. Use `-v` somente se puder descartar os dados.
 
 Em producao, configure o backend para acessar a base ja provisionada no servidor e use o processo de schema desse ambiente. Nao copie as credenciais locais nem o segredo HMAC para arquivos versionados.
+
+## Decisoes arquiteturais
+
+- O backend concentra validacao, regras de negocio e persistencia. Controllers recebem e respondem pelos contratos HTTP; services coordenam regras e integracoes; repositories e JPA acessam o PostgreSQL.
+- O PostgreSQL e a fonte de dados persistentes para beneficiarios, autorizacoes registradas localmente, solicitacoes, contratos e parcelas. No Compose, `db` e o hostname interno; processos executados no host usam `localhost`.
+- O frontend usa caminhos relativos `/api/...`. No ambiente integrado, o Nginx serve os arquivos estaticos e encaminha essas chamadas ao backend, sem exigir que o navegador conheca o endereco interno do servico.
+- A Central de Convenios e substituida localmente por um processo Node.js separado. A fronteira HTTP e a assinatura HMAC exercitam o formato e a integridade das mensagens sem depender de um ambiente externo.
+- O processamento de solicitacoes pendentes e periodico, com intervalo padrao de um minuto. Chamadas de rede ao mock acontecem fora da transacao; antes de persistir, o backend relê e bloqueia a solicitacao e confirma que ela continua `PENDENTE`.
+- Os scripts em `db/init/` inicializam bancos locais vazios. A migracao versionada cobre a atualizacao local aditiva documentada; a evolucao do schema de producao deve seguir o processo de mudanca de banco adotado naquele ambiente.
+
+## Bibliotecas e runtimes
+
+| Componente | Biblioteca/runtime | Uso e justificativa |
+| --- | --- | --- |
+| Backend | Java 21 e Spring Boot 3.5 | Plataforma da API e configuracao da aplicacao. |
+| Backend | `spring-boot-starter-web` | Controllers REST, cliente HTTP e serializacao JSON. |
+| Backend | `spring-boot-starter-validation` | Validacao declarativa dos dados recebidos pela API. |
+| Backend | `spring-boot-starter-data-jpa` | Mapeamento das entidades e acesso transacional ao banco. |
+| Backend | PostgreSQL JDBC Driver | Conexao JDBC do backend ao PostgreSQL. |
+| Backend | `spring-boot-starter-test` | Testes automatizados dos controllers e servicos. |
+| Frontend | React e React DOM (`^19.1.0`) | Interface declarativa e renderizacao no navegador. |
+| Frontend | Vite (`^6.3.5`) | Servidor de desenvolvimento e build dos arquivos estaticos. |
+| Mock | Node.js, `node:http` e `node:crypto` | Servidor HTTP e HMAC; o mock nao usa dependencias npm de terceiros. |
+| Ambiente local | PostgreSQL 16, Nginx e Docker Compose | Persistencia local, servico dos arquivos do frontend/proxy e orquestracao reproduzivel. |
 
 ## API do backend
 
@@ -80,6 +144,8 @@ A interface atual ainda usa `POST /api/solicitacoes` para o fluxo simplificado. 
 
 O backend integra-se ao mock por requisicoes `POST` assinadas para `/autorizacoes`, `/portabilidades`, `/agenda` e `/solicitacoes/status`. Os dados do mock sao ficticios: a criacao de autorizacao retorna um ID fixo e a agenda deterministica retorna tres parcelas para o mesmo par beneficiario/convenio, incluindo parcelas `ABERTA`.
 
+O mock da Central aceita identificadores UUID e fornece um conjunto fixo de autorizacoes para consulta. A agenda e calculada de forma deterministica a partir do par beneficiario/convenio, para que consultas repetidas retornem os mesmos IDs e valores. O backend usa esses resultados para validar a autorizacao e as parcelas selecionadas antes de registrar a operacao. O mock nao consulta sistemas reais, nao persiste cadastros da Central e nao deve ser usado como fonte de dados de producao.
+
 O backend consulta as solicitacoes `PENDENTE` a cada minuto por padrao. O intervalo pode ser alterado pela propriedade `portabilidade.solicitacoes.intervalo-consulta-ms` (por exemplo, pela variavel `PORTABILIDADE_SOLICITACOES_INTERVALO_CONSULTA_MS`). O mock mantem cada solicitacao pendente nos primeiros cinco minutos desde a criacao; depois retorna um resultado terminal deterministico por solicitacao: `CONFIRMADA` ou `REJEITADA`. A rejeicao inclui um dos motivos permitidos: `Pendências com o convênio atual` ou `Pendência de documentos`.
 
 As chamadas de rede para obter o status e, quando aplicavel, a agenda sao feitas fora da transacao de persistencia. Antes de gravar o resultado, o backend relê e bloqueia a solicitacao e confirma que ela ainda esta `PENDENTE`.
@@ -89,6 +155,16 @@ As chamadas de rede para obter o status e, quando aplicavel, a agenda sao feitas
 Backend e mock usam HMAC-SHA256 com o segredo compartilhado `AUTORIZACOES_HMAC_SECRET`, obrigatorio e com pelo menos 32 bytes. Gere um segredo local com `openssl rand -hex 32` e mantenha-o em `.env`, que nao deve ser versionado. Em outros ambientes, injete-o por um gerenciador de segredos.
 
 As mensagens usam os cabecalhos `X-Message-Timestamp`, `X-Message-Id` e `X-Message-Signature`. A assinatura cobre o metodo e caminho da requisicao (ou o status da resposta), timestamp, identificador e bytes exatos do corpo. Mensagens com timestamp fora da tolerancia de cinco minutos ou assinatura invalida sao rejeitadas. HMAC valida autenticidade e integridade, mas nao cifra o conteudo.
+
+## Trade-offs e limitacoes
+
+- O mock deterministico facilita testes repetidos, mas nao representa latencia, disponibilidade, dados ou regras completas da Central de Convenios.
+- O scheduler simplifica o acompanhamento sem exigir callback da Central; em contrapartida, uma mudanca de status pode levar ate aproximadamente um intervalo de consulta para aparecer.
+- O backend responde `200` com `PENDENTE` na consulta de status, em vez de `204` com `Retry-After`. Isso mantem uma resposta JSON uniforme, mas deixa a politica e o intervalo de nova consulta a cargo do cliente.
+- O HMAC autentica e protege a integridade das mensagens entre backend e mock, mas nao cifra o conteudo. Fora do ambiente local, use TLS e proteja/rotacione o segredo por um gerenciador de segredos.
+- A assinatura enviada na criacao da operacao e armazenada como texto opaco: o backend nao valida certificado, identidade do signatario ou validade juridica.
+- O frontend ainda tem partes demonstrativas: o login aceita qualquer usuario e senha nao vazios, o grafico mensal nao vem da API e a interface nao coleta todos os campos do novo endpoint `/api/operacoes-portabilidade`.
+- O bootstrap do banco local e simples e o volume persiste entre execucoes. Isso evita apagar dados acidentalmente, mas exige aplicar a migracao local documentada quando o banco ja foi inicializado; nao substitui uma estrategia completa de migracoes para producao.
 
 ## Testes
 
