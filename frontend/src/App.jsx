@@ -1,63 +1,11 @@
-import React, { useMemo, useState } from "react";
-
-const initialRequests = [
-  {
-    protocol: "PORT-2026-00954",
-    beneficiary: "Marina Costa",
-    beneficiaryCode: "11111111-1111-4111-8111-111111111111",
-    agreement: "Bradesco",
-    openedAt: "2026-12-11",
-    updatedAt: "2026-12-15",
-    status: "PENDENTE",
-    rejectionReason: null,
-  },
-  {
-    protocol: "PORT-2026-00951",
-    beneficiary: "Rafael Nunes",
-    beneficiaryCode: "22222222-2222-4222-8222-222222222222",
-    agreement: "Sulamérica",
-    openedAt: "2026-12-10",
-    updatedAt: "2026-12-15",
-    status: "CONFIRMADA",
-    rejectionReason: null,
-  },
-  {
-    protocol: "PORT-2026-00947",
-    beneficiary: "Joana Lima",
-    beneficiaryCode: "33333333-3333-4333-8333-333333333333",
-    agreement: "Porto Seguro",
-    openedAt: "2026-12-08",
-    updatedAt: "2026-12-14",
-    status: "REJEITADA",
-    rejectionReason: "Pendência de documentos",
-  },
-  {
-    protocol: "PORT-2026-00942",
-    beneficiary: "Pedro Alves",
-    beneficiaryCode: "44444444-4444-4444-8444-444444444444",
-    agreement: "Porto Seguro",
-    openedAt: "2026-12-05",
-    updatedAt: "2026-12-13",
-    status: "CONFIRMADA",
-    rejectionReason: null,
-  },
-  {
-    protocol: "PORT-2026-00938",
-    beneficiary: "Camila Rocha",
-    beneficiaryCode: "55555555-5555-4555-8555-555555555555",
-    agreement: "Bradesco",
-    openedAt: "2026-12-02",
-    updatedAt: "2026-12-12",
-    status: "PENDENTE",
-    rejectionReason: null,
-  },
-];
+import React, { useEffect, useState } from "react";
 
 const monthlyValues = [76, 124, 92, 148, 116];
 const UUID_HTML_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const parcelStatuses = new Set(["ABERTA", "LIQUIDADA", "ATRASADA"]);
+const solicitationStatuses = new Set(["PENDENTE", "CONFIRMADA", "REJEITADA"]);
 
 function Icon({ name, className = "" }) {
   const paths = {
@@ -133,7 +81,9 @@ function StatusBadge({ status }) {
 
 function formatDate(value) {
   if (!value) return "—";
-  const [year, month, day] = value.split("-");
+  const date = value.slice(0, 10);
+  if (!datePattern.test(date)) return "—";
+  const [year, month, day] = date.split("-");
   return `${day}/${month}/${year}`;
 }
 
@@ -162,11 +112,80 @@ function isAuthorization(value) {
     ));
 }
 
+function isAgendaInstallment(value) {
+  return value
+    && uuidPattern.test(value.parcelaId)
+    && uuidPattern.test(value.convenioId)
+    && typeof value.valor === "number"
+    && Number.isFinite(value.valor)
+    && value.valor >= 0
+    && typeof value.dataDesconto === "string"
+    && datePattern.test(value.dataDesconto)
+    && parcelStatuses.has(value.status);
+}
+
+function isRecentSolicitation(value) {
+  return value
+    && typeof value.protocolo === "string"
+    && value.protocolo.trim() !== ""
+    && uuidPattern.test(value.beneficiarioId)
+    && typeof value.nomeBeneficiario === "string"
+    && uuidPattern.test(value.convenioId)
+    && typeof value.dataSolicitacao === "string"
+    && Number.isFinite(Date.parse(value.dataSolicitacao))
+    && typeof value.dataAtualizacao === "string"
+    && Number.isFinite(Date.parse(value.dataAtualizacao))
+    && solicitationStatuses.has(value.status)
+    && (value.motivoRejeicao === null || typeof value.motivoRejeicao === "string");
+}
+
+function toTrackingRequest(value) {
+  return {
+    protocol: value.protocolo,
+    beneficiary: value.nomeBeneficiario,
+    beneficiaryCode: value.beneficiarioId,
+    openedAt: value.dataSolicitacao,
+    updatedAt: value.dataAtualizacao,
+    status: value.status,
+    rejectionReason: value.motivoRejeicao,
+  };
+}
+
 async function getApiError(response) {
   const payload = await response.json().catch(() => null);
   return typeof payload?.erro === "string"
     ? payload.erro
     : `A API retornou HTTP ${response.status}.`;
+}
+
+async function createAuthorization(beneficiarioId, convenioId) {
+  const response = await fetch("/api/autorizacoes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ beneficiarioId, convenioId }),
+  });
+  if (!response.ok) throw new Error(await getApiError(response));
+
+  const payload = await response.json();
+  if (!uuidPattern.test(payload?.autorizacaoId)) {
+    throw new Error("A API retornou um identificador de autorização inválido.");
+  }
+  return payload.autorizacaoId;
+}
+
+async function createSolicitation(beneficiarioId, convenioId) {
+  const response = await fetch("/api/solicitacoes", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ beneficiarioId, convenioId }),
+  });
+  if (!response.ok) throw new Error(await getApiError(response));
+
+  const payload = await response.json();
+  if (!uuidPattern.test(payload?.protocolo)) {
+    throw new Error("A API retornou um protocolo inválido.");
+  }
+  return payload.protocolo;
 }
 
 function LoginScreen({ onLogin }) {
@@ -298,10 +317,43 @@ function PageHeading({ eyebrow, title, description, children }) {
   );
 }
 
-function Dashboard({ requests, onNavigate }) {
-  const latestRequests = [...requests]
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 5);
+function Dashboard({ onNavigate }) {
+  const [requests, setRequests] = useState([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [requestsError, setRequestsError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadRecentRequests() {
+      try {
+        const response = await fetch("/api/solicitacoes/recentes", {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(await getApiError(response));
+
+        const payload = await response.json();
+        if (!Array.isArray(payload) || !payload.every(isRecentSolicitation)) {
+          throw new Error("A API retornou solicitações em formato inválido.");
+        }
+        setRequests(payload);
+      } catch (requestError) {
+        if (controller.signal.aborted) return;
+        setRequestsError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Não foi possível consultar as solicitações recentes.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setRequestsLoading(false);
+      }
+    }
+
+    loadRecentRequests();
+    return () => controller.abort();
+  }, []);
+
+  const latestRequests = requests;
   const chartData = monthlyValues.map((value, index) => {
     const date = new Date();
     date.setDate(1);
@@ -324,6 +376,9 @@ function Dashboard({ requests, onNavigate }) {
           Operador
         </span>
       </PageHeading>
+      <div className="demo-data-notice" role="note">
+        O gráfico mensal usa valores de demonstração; a tabela de solicitações recentes consulta o backend.
+      </div>
 
       <section className="dashboard-grid">
         <article className="panel chart-panel">
@@ -368,9 +423,9 @@ function Dashboard({ requests, onNavigate }) {
         <article className="panel dashboard-summary">
           <span className="summary-icon"><Icon name="document" /></span>
           <span className="summary-label">Solicitações registradas</span>
-          <strong>{requests.length}</strong>
+          <strong>{requestsLoading || requestsError ? "—" : requests.length}</strong>
           <span className="summary-caption">
-            Inclui solicitações pendentes, confirmadas e rejeitadas
+            Até 5 solicitações mais recentes retornadas pelo backend
           </span>
           <button
             className="inline-link"
@@ -407,12 +462,23 @@ function Dashboard({ requests, onNavigate }) {
               </tr>
             </thead>
             <tbody>
-              {latestRequests.map((request) => (
-                <tr key={request.protocol}>
-                  <td className="code-cell">{request.protocol}</td>
-                  <td>{formatDate(request.openedAt)}</td>
+              {requestsLoading && (
+                <tr><td className="dashboard-load-state" colSpan="4">Carregando solicitações...</td></tr>
+              )}
+              {requestsError && (
+                <tr><td className="dashboard-load-state dashboard-load-error" colSpan="4" role="alert">
+                  {requestsError}
+                </td></tr>
+              )}
+              {!requestsLoading && !requestsError && latestRequests.length === 0 && (
+                <tr><td className="dashboard-load-state" colSpan="4">Nenhuma solicitação encontrada.</td></tr>
+              )}
+              {!requestsLoading && !requestsError && latestRequests.map((request) => (
+                <tr key={request.protocolo}>
+                  <td className="code-cell">{request.protocolo}</td>
+                  <td>{formatDate(request.dataSolicitacao)}</td>
                   <td><StatusBadge status={request.status} /></td>
-                  <td>{formatDate(request.updatedAt)}</td>
+                  <td>{formatDate(request.dataAtualizacao)}</td>
                 </tr>
               ))}
             </tbody>
@@ -430,12 +496,17 @@ function AuthorizationSearch({ onViewAuthorization }) {
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [creatingAuthorization, setCreatingAuthorization] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [createMessage, setCreateMessage] = useState("");
 
   async function handleSubmit(event) {
     event.preventDefault();
     setSearched(true);
     setLoading(true);
     setError("");
+    setCreateError("");
+    setCreateMessage("");
     setResults([]);
 
     const query = new URLSearchParams({
@@ -465,6 +536,27 @@ function AuthorizationSearch({ onViewAuthorization }) {
       );
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleCreateAuthorization() {
+    setCreatingAuthorization(true);
+    setCreateError("");
+    setCreateMessage("");
+    try {
+      const authorizationId = await createAuthorization(
+        beneficiarioId.trim(),
+        convenioId.trim(),
+      );
+      setCreateMessage(`Autorização criada. Identificador: ${authorizationId}`);
+    } catch (requestError) {
+      setCreateError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Não foi possível criar a autorização.",
+      );
+    } finally {
+      setCreatingAuthorization(false);
     }
   }
 
@@ -560,6 +652,16 @@ function AuthorizationSearch({ onViewAuthorization }) {
           <span className="empty-icon"><Icon name="search" /></span>
           <h2>Não foram encontrados convênios</h2>
           <p>Confira os códigos informados e tente novamente.</p>
+          <button
+            className="primary-button"
+            type="button"
+            onClick={handleCreateAuthorization}
+            disabled={creatingAuthorization}
+          >
+            {creatingAuthorization ? "Criando..." : "Criar autorização"}
+          </button>
+          {createMessage && <p className="creation-message" role="status">{createMessage}</p>}
+          {createError && <p className="creation-error" role="alert">{createError}</p>}
         </section>
       )}
     </>
@@ -570,33 +672,71 @@ function AuthorizationDetail({ authorization, onBack }) {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
   const [requestError, setRequestError] = useState(false);
+  const [agenda, setAgenda] = useState([]);
+  const [agendaLoading, setAgendaLoading] = useState(true);
+  const [agendaError, setAgendaError] = useState("");
+  const [agendaMessage, setAgendaMessage] = useState("");
 
-  async function requestPortabilityAuthorization() {
+  useEffect(() => {
+    const controller = new AbortController();
+    setAgenda([]);
+    setAgendaLoading(true);
+    setAgendaError("");
+    setAgendaMessage("");
+
+    async function loadAgenda() {
+      try {
+        const response = await fetch(
+          `/api/beneficiarios/${encodeURIComponent(authorization.beneficiarioId)}/agenda`,
+          { signal: controller.signal },
+        );
+        if (response.status === 404) {
+          setAgendaMessage(await getApiError(response));
+          return;
+        }
+        if (!response.ok) throw new Error(await getApiError(response));
+
+        const payload = await response.json();
+        if (
+          !Array.isArray(payload)
+          || payload.length === 0
+          || !payload.every(isAgendaInstallment)
+        ) {
+          throw new Error("A API retornou uma agenda em formato inválido.");
+        }
+        setAgenda(payload);
+      } catch (requestFailure) {
+        if (controller.signal.aborted) return;
+        setAgendaError(
+          requestFailure instanceof Error
+            ? requestFailure.message
+            : "Não foi possível consultar a agenda do contrato.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setAgendaLoading(false);
+      }
+    }
+
+    loadAgenda();
+    return () => controller.abort();
+  }, [authorization.beneficiarioId]);
+
+  async function handleCreateSolicitation() {
     setSubmitting(true);
     setMessage("");
     setRequestError(false);
     try {
-      const response = await fetch("/api/autorizacoes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          beneficiarioId: authorization.beneficiarioId,
-          convenioId: authorization.convenioId,
-        }),
-      });
-      if (!response.ok) throw new Error(await getApiError(response));
-
-      const payload = await response.json();
-      if (!uuidPattern.test(payload?.autorizacaoId)) {
-        throw new Error("A API retornou um identificador de autorização inválido.");
-      }
-      setMessage(`Autorização solicitada. Identificador: ${payload.autorizacaoId}`);
+      const protocol = await createSolicitation(
+        authorization.beneficiarioId,
+        authorization.convenioId,
+      );
+      setMessage(`Solicitação criada. Protocolo: ${protocol}`);
     } catch (requestFailure) {
       setRequestError(true);
       setMessage(
         requestFailure instanceof Error
           ? requestFailure.message
-          : "Não foi possível solicitar a autorização.",
+          : "Não foi possível solicitar a portabilidade.",
       );
     } finally {
       setSubmitting(false);
@@ -646,8 +786,8 @@ function AuthorizationDetail({ authorization, onBack }) {
       <section className="panel table-panel payments-panel">
         <div className="panel-heading">
           <div>
-            <h2>Pagamentos pendentes</h2>
-            <p>Parcelas e situação atual dos pagamentos vinculados</p>
+            <h2>Pagamentos informados na autorização</h2>
+            <p>Parcelas e situação retornadas pelo serviço de autorizações</p>
           </div>
           <span className="result-count">{authorization.pagamentosPendentes.length}</span>
         </div>
@@ -673,12 +813,51 @@ function AuthorizationDetail({ authorization, onBack }) {
         </div>
       </section>
 
+      <section className="panel table-panel payments-panel">
+        <div className="panel-heading">
+          <div>
+            <h2>Agenda do contrato</h2>
+            <p>Parcelas consultadas na API do backend</p>
+          </div>
+          {!agendaLoading && !agendaError && !agendaMessage && (
+            <span className="result-count">{agenda.length}</span>
+          )}
+        </div>
+        {agendaLoading && <p className="agenda-state">Consultando agenda no backend...</p>}
+        {agendaError && <div className="notice-banner" role="alert">{agendaError}</div>}
+        {agendaMessage && (
+          <div className="demo-data-notice" role="status">{agendaMessage}</div>
+        )}
+        {!agendaLoading && !agendaError && !agendaMessage && (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Data de desconto</th>
+                  <th>Valor (R$)</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {agenda.map((installment) => (
+                  <tr key={installment.parcelaId}>
+                    <td>{formatDate(installment.dataDesconto)}</td>
+                    <td>{formatCurrency(installment.valor)}</td>
+                    <td><StatusBadge status={installment.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       <div className="detail-actions">
         <p>Confira os dados antes de iniciar uma nova solicitação.</p>
         <button
           className="primary-button"
           type="button"
-          onClick={requestPortabilityAuthorization}
+          onClick={handleCreateSolicitation}
           disabled={submitting}
         >
           {submitting ? "Solicitando..." : "Solicitar Portabilidade"} <Icon name="arrow" />
@@ -727,34 +906,84 @@ function RequestTable({ requests }) {
   );
 }
 
-function TrackingScreen({ requests, onSearchSubmitted, notice, onDismissNotice }) {
+function TrackingScreen() {
   const [protocol, setProtocol] = useState("");
-  const [search, setSearch] = useState("");
   const [submitted, setSubmitted] = useState(false);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refreshRecent, setRefreshRecent] = useState(0);
 
-  const visibleRequests = useMemo(() => {
-    if (!submitted || !search.trim()) {
-      return [...requests]
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .slice(0, 5);
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadRecentRequests() {
+      try {
+        const response = await fetch("/api/solicitacoes/recentes", {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(await getApiError(response));
+
+        const payload = await response.json();
+        if (!Array.isArray(payload) || !payload.every(isRecentSolicitation)) {
+          throw new Error("A API retornou solicitações em formato inválido.");
+        }
+        setRequests(payload.map(toTrackingRequest));
+      } catch (requestError) {
+        if (controller.signal.aborted) return;
+        setError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Não foi possível consultar as solicitações recentes.",
+        );
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
-    const query = search.trim().toLocaleLowerCase("pt-BR");
-    return requests.filter((request) => (
-      request.protocol.toLocaleLowerCase("pt-BR").includes(query)
-    ));
-  }, [requests, search, submitted]);
 
-  function handleSubmit(event) {
+    loadRecentRequests();
+    return () => controller.abort();
+  }, [refreshRecent]);
+
+  async function handleSubmit(event) {
     event.preventDefault();
-    setSearch(protocol);
     setSubmitted(true);
-    onSearchSubmitted();
+    setLoading(true);
+    setError("");
+    setRequests([]);
+
+    try {
+      const response = await fetch(
+        `/api/solicitacoes/${encodeURIComponent(protocol.trim())}`,
+      );
+      if (response.status === 404) {
+        setRequests([]);
+        return;
+      }
+      if (!response.ok) throw new Error(await getApiError(response));
+
+      const payload = await response.json();
+      if (!isRecentSolicitation(payload)) {
+        throw new Error("A API retornou a solicitação em formato inválido.");
+      }
+      setRequests([toTrackingRequest(payload)]);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Não foi possível consultar a solicitação.",
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
   function clearSearch() {
     setProtocol("");
-    setSearch("");
     setSubmitted(false);
+    setLoading(true);
+    setError("");
+    setRefreshRecent((value) => value + 1);
   }
 
   return (
@@ -764,15 +993,7 @@ function TrackingScreen({ requests, onSearchSubmitted, notice, onDismissNotice }
         title="Acompanhar solicitações"
         description="Consulte o andamento e as atualizações dos protocolos."
       />
-
-      {notice && (
-        <div className="notice-banner" role="status">
-          <span>{notice}</span>
-          <button type="button" aria-label="Fechar aviso" onClick={onDismissNotice}>
-            <Icon name="close" />
-          </button>
-        </div>
-      )}
+      {error && <div className="notice-banner" role="alert">{error}</div>}
 
       <section className="panel search-panel">
         <form className="search-form tracking-form" onSubmit={handleSubmit}>
@@ -782,7 +1003,7 @@ function TrackingScreen({ requests, onSearchSubmitted, notice, onDismissNotice }
               id="protocolo"
               name="protocolo"
               type="text"
-              placeholder="Ex.: PORT-2026-00954"
+              placeholder="Informe o protocolo"
               value={protocol}
               onChange={(event) => setProtocol(event.target.value)}
               required
@@ -799,26 +1020,28 @@ function TrackingScreen({ requests, onSearchSubmitted, notice, onDismissNotice }
         </form>
       </section>
 
-      {visibleRequests.length > 0 ? (
+      {loading ? (
+        <section className="panel" role="status">Consultando solicitações...</section>
+      ) : requests.length > 0 ? (
         <section className="panel table-panel results-panel">
           <div className="panel-heading">
             <div>
               <h2>{submitted ? "Resultado da consulta" : "Solicitações recentes"}</h2>
               <p>
                 {submitted
-                  ? `${visibleRequests.length} solicitação(ões) encontrada(s)`
-                  : "5 solicitações com atualização de status mais recente"}
+                  ? "Solicitação encontrada para o protocolo informado"
+                  : "Até 5 solicitações com atualização mais recente"}
               </p>
             </div>
-            <span className="result-count">{visibleRequests.length}</span>
+            <span className="result-count">{requests.length}</span>
           </div>
-          <RequestTable requests={visibleRequests} />
+          <RequestTable requests={requests} />
         </section>
-      ) : (
+      ) : error ? null : (
         <section className="empty-state panel" aria-live="polite">
           <span className="empty-icon"><Icon name="search" /></span>
-          <h2>Não há solicitação com esse protocolo</h2>
-          <p>Verifique o número informado e faça uma nova busca.</p>
+          <h2>{submitted ? "Não há solicitação com esse protocolo" : "Nenhuma solicitação encontrada"}</h2>
+          {submitted && <p>Verifique o número informado e faça uma nova busca.</p>}
         </section>
       )}
     </>
@@ -828,16 +1051,12 @@ function TrackingScreen({ requests, onSearchSubmitted, notice, onDismissNotice }
 export default function App() {
   const [activeScreen, setActiveScreen] = useState("login");
   const [selectedAuthorization, setSelectedAuthorization] = useState(null);
-  const requests = initialRequests;
-  const [notice, setNotice] = useState("");
 
   function navigate(screen) {
-    setNotice("");
     setActiveScreen(screen);
   }
 
   function handleLogout() {
-    setNotice("");
     setSelectedAuthorization(null);
     setActiveScreen("login");
   }
@@ -855,7 +1074,7 @@ export default function App() {
       />
       <main className="page-container">
         {activeScreen === "dashboard" && (
-          <Dashboard requests={requests} onNavigate={navigate} />
+          <Dashboard onNavigate={navigate} />
         )}
         {activeScreen === "authorizations" && (
           <AuthorizationSearch
@@ -872,12 +1091,7 @@ export default function App() {
           />
         )}
         {activeScreen === "tracking" && (
-          <TrackingScreen
-            requests={requests}
-            notice={notice}
-            onDismissNotice={() => setNotice("")}
-            onSearchSubmitted={() => setNotice("")}
-          />
+          <TrackingScreen />
         )}
       </main>
       <footer className="app-footer">

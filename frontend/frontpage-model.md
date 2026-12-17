@@ -13,7 +13,7 @@ menu superior: consultar autorização, acompanhar solicitações, sair
 
 título: dashboard
 
-tabela com até 5 solicitações com alterações mais recentes, exibindo o código da solicitação, data de abertura da solicitação e data da atualização do status. e seus status no presente momento {"PENDENTE", "CONFIRMADA", "REJEITADA"}
+tabela carregada por GET /api/solicitacoes/recentes, com até 5 solicitações ordenadas pela data de atualização. Cada item contém protocolo, dataSolicitacao, dataAtualizacao (Instant em ISO-8601) e status ("PENDENTE" | "CONFIRMADA" | "REJEITADA"). Sem registros, a API retorna uma lista vazia.
 
 Gráfico de barras com número de contratos com status "CONFIRMADA" por mês, mostrar os últimos 5 meses. Neste momento faça mock de valores entre 20 e 150.
 
@@ -21,32 +21,38 @@ Gráfico de barras com número de contratos com status "CONFIRMADA" por mês, mo
 
 formulário de consulta:
     input: 
-        nome: codigo_beneficiario
+        nome: beneficiarioId
         label:"Código do usuário"
-        type: string (UUID)
+        type: UUID
     input:
-        nome: convenio
+        nome: convenioId
         label: "Código do convênio"
-        type: string (UUID)
+        type: UUID
     submit: buscar
 
-Exibir lista com autorizações.
-Estado inicial: não exibir
-Após consulta: exibir lista com resultados e botão de ação "visualizar" a cada linha
-Se não houver resultados: exibir mensagem "Não foram encontrados convênios"
+Exibir os campos retornados em autorizacoes. Se houver autorização, exibir botão de visualização; se a API retornar 404, exibir a ação de criar autorização.
+GET /api/autorizacoes recebe beneficiarioId e convenioId como query parameters. Retorna 200 com { "autorizacoes": [...] } ou 404 quando não houver autorização. Ao selecionar "Criar autorização", enviar POST /api/autorizacoes com { "beneficiarioId": "UUID", "convenioId": "UUID" }; o backend exige que o beneficiarioId já exista localmente e retorna 201 com { "autorizacaoId": "UUID" }.
 
 ## Tela de exibição da autorização
 
-Dados da autorização:
-    Pessoa Beneficiada: string (UUID)
-    Código Beneficiada: string (UUID)
+Existindo uma autorização para o par beneficiarioId e convenioId, na visualização de autorização exibir os seguintes dados:
+
+    Pessoa Beneficiada: string (nome)
+    Código Beneficiada: UUID (beneficiarioId)
+    Código do convênio: UUID (convenioId)
     Data início: Date YYYY-MM-DD
-    Pagamentos pendentes: table
+    Pagamentos da autorização: table
         Data de vencimento: YYYY-MM-DD
-        Valor (R$): float(5,2)
+        Valor (R$): número JSON
         Status: "ABERTA" | "LIQUIDADA" | "ATRASADA"
-    
+
     Botão de ação: Solicitar Portabilidade
+        POST /api/solicitacoes com { "beneficiarioId": "UUID", "convenioId": "UUID" }
+        Só pode ser usado após a consulta encontrar uma autorização.
+        O backend confirma que a autorização existe e cria a solicitação com status PENDENTE.
+        Retorna 201 com { "protocolo": "UUID" }; o UUID da solicitação é interno.
+
+A agenda do contrato é uma consulta separada em GET /api/beneficiarios/{beneficiarioId}/agenda. Ela retorna parcelaId (UUID), convenioId (UUID), valor (número), dataDesconto (YYYY-MM-DD) e status. Antes de existir contrato local, o backend retorna 404.
 
 ## Tela de acompanhar solicitação
 
@@ -58,13 +64,15 @@ formulário de consulta:
     
     submit: Buscar
 
-Exibir lista com solicitações
-    Beneficiário: string (UUID)
-    Data de Solicitação: Date YYYY-MM-DD
-    Data de Atualização: Date YYYY-MM-DD
-    Status: { "PENDENTE" | "CONFIRMADA" | "REJEITADA" }
-    Motivo Rejeição: "string ou null"
-
-Estado inicial: exibir até 5 solicitações, se houver, com status alterado mais recentemente
-Após consulta: exibir lista com resultados
-Se não houver resultados: exibir mensagem "Não há solicitação para ser exibida"
+Ao abrir a tela, consultar GET /api/solicitacoes/recentes para exibir até cinco solicitações reais.
+Ao buscar um protocolo, consultar GET /api/solicitacoes/{protocolo}. Retorna 200 com:
+    protocolo: string (UUID)
+    beneficiarioId: UUID
+    nomeBeneficiario: string
+    convenioId: UUID
+    dataSolicitacao: Instant em ISO-8601
+    dataAtualizacao: Instant em ISO-8601
+    status: "PENDENTE" | "CONFIRMADA" | "REJEITADA"
+    motivoRejeicao: string ou null
+Retorna 404 quando não houver solicitação para o protocolo.
+Se não houver solicitações recentes: exibir mensagem de estado vazio.

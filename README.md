@@ -30,7 +30,7 @@ Para parar os containers sem apagar os dados, execute `docker compose down`.
 
 O endpoint de verificacao do backend responde com HTTP 200 em `http://localhost:8080/health`. Para confirma-lo localmente, execute `curl -i http://localhost:8080/health`.
 
-O login continua sendo um prototipo: qualquer usuario e senha nao vazios permitem entrar. A consulta de autorizacoes chama `GET /api/autorizacoes` e a acao de solicitacao chama `POST /api/autorizacoes`, usando os campos e nomes definidos pelo backend. O mock usa identificadores UUID e retorna os mesmos campos em portugues que o backend repassa. Dashboard e acompanhamento de solicitacoes continuam usando fixtures locais, pois ainda nao ha endpoints backend para essas telas.
+O login continua sendo um prototipo: qualquer usuario e senha nao vazios permitem entrar. A consulta de autorizacoes chama `GET /api/autorizacoes`; a acao "Criar autorizacao" chama `POST /api/autorizacoes` e retorna o identificador criado. "Solicitar Portabilidade" e uma operacao distinta: `POST /api/solicitacoes` verifica a autorizacao externa, cria uma solicitacao interna `PENDENTE` e retorna `{ "protocolo": "UUID" }`. Os detalhes consultam `GET /api/beneficiarios/{beneficiarioId}/agenda`; a agenda so existe depois que um contrato local e criado, entao antes disso a interface exibe a resposta 404 do backend. O dashboard carrega as cinco solicitacoes mais recentes por `GET /api/solicitacoes/recentes`; o acompanhamento usa essa mesma lista inicial e consulta um protocolo especifico por `GET /api/solicitacoes/{protocolo}`. O grafico mensal ainda usa dados de demonstracao.
 
 ## Integridade da consulta de autorizacoes
 

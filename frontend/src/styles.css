@@ -1067,6 +1067,37 @@ tbody tr:hover {
   font-size: 11px;
 }
 
+.demo-data-notice {
+  margin: 0 0 17px;
+  padding: 11px 14px;
+  color: #735b17;
+  background: #fff8df;
+  border: 1px solid #f1e4b7;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.agenda-state {
+  margin: 0;
+  padding: 16px 20px;
+  color: #78869a;
+  font-size: 11px;
+}
+
+.creation-message,
+.creation-error {
+  margin: 0;
+  font-size: 11px;
+}
+
+.creation-message {
+  color: #166442;
+}
+
+.creation-error {
+  color: #a33232;
+}
+
 .notice-banner button {
   display: grid;
   width: 25px;

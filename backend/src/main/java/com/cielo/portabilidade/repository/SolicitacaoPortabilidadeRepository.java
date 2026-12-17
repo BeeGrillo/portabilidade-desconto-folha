@@ -15,6 +15,10 @@ import java.util.UUID;
 public interface SolicitacaoPortabilidadeRepository
         extends JpaRepository<SolicitacaoPortabilidade, UUID> {
 
+    List<SolicitacaoPortabilidade> findTop5ByOrderByDataAtualizacaoDescIdAsc();
+
+    Optional<SolicitacaoPortabilidade> findByProtocolo(String protocolo);
+
     @Query("""
             select new com.cielo.portabilidade.repository.SolicitacaoStatusSnapshot(
                 solicitacao.id,
