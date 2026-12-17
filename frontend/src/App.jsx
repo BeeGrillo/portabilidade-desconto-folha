@@ -710,7 +710,7 @@ function AuthorizationDetail({ authorization, onBack }) {
         setAgendaError(
           requestFailure instanceof Error
             ? requestFailure.message
-            : "Não foi possível consultar a agenda do contrato.",
+            : "Não foi possível consultar a agenda do convênio.",
         );
       } finally {
         if (!controller.signal.aborted) setAgendaLoading(false);

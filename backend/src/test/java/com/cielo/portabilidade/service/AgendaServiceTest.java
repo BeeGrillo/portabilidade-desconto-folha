@@ -2,9 +2,8 @@ package com.cielo.portabilidade.service;
 
 import com.cielo.portabilidade.api.dto.AgendaParcelaResponse;
 import com.cielo.portabilidade.entity.Beneficiario;
-import com.cielo.portabilidade.entity.Contrato;
 import com.cielo.portabilidade.entity.StatusParcela;
-import com.cielo.portabilidade.repository.ContratoRepository;
+import com.cielo.portabilidade.repository.BeneficiarioRepository;
 import com.cielo.portabilidade.security.HmacMessageSigner;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -18,6 +17,7 @@ import org.springframework.web.client.RestClient;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -64,13 +64,12 @@ class AgendaServiceTest {
         byte[] responseBytes = responseBody.getBytes(StandardCharsets.UTF_8);
         RestClient.Builder restClientBuilder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restClientBuilder).build();
-        ContratoRepository repository = mock(ContratoRepository.class);
-        when(repository.findAllByBeneficiario_Id(beneficiaryId))
-                .thenReturn(List.of(new Contrato(
-                        "conv_bradesco_01",
-                        new Beneficiario(beneficiaryId, "Teste"),
-                        null
-                )));
+        Beneficiario beneficiary = new Beneficiario(beneficiaryId, "Teste");
+        beneficiary.setConvenioId("conv_bradesco_01");
+        beneficiary.setAutorizacaoId(UUID.randomUUID());
+        BeneficiarioRepository repository = mock(BeneficiarioRepository.class);
+        when(repository.findById(beneficiaryId)).thenReturn(Optional.of(beneficiary));
+        AuthorizationService authorizationService = mock(AuthorizationService.class);
 
         server.expect(requestTo(baseUrl + "/agenda"))
                 .andExpect(method(HttpMethod.POST))
@@ -101,7 +100,8 @@ class AgendaServiceTest {
                         new HmacMessageSigner(SECRET),
                         baseUrl
                 ),
-                repository
+                repository,
+                authorizationService
         );
 
         List<AgendaParcelaResponse> result = service.getAgenda(beneficiaryId);
@@ -118,13 +118,11 @@ class AgendaServiceTest {
     }
 
     @Test
-    void rejectsBeneficiaryWithMoreThanOneAgreement() {
+    void rejectsBeneficiaryWithoutAnAssociatedAgreement() {
         UUID beneficiaryId = UUID.randomUUID();
-        ContratoRepository repository = mock(ContratoRepository.class);
-        when(repository.findAllByBeneficiario_Id(beneficiaryId)).thenReturn(List.of(
-                new Contrato("conv_bradesco_01", new Beneficiario(beneficiaryId, "Teste"), null),
-                new Contrato("conv_cielo_04", new Beneficiario(beneficiaryId, "Teste"), null)
-        ));
+        BeneficiarioRepository repository = mock(BeneficiarioRepository.class);
+        when(repository.findById(beneficiaryId))
+                .thenReturn(Optional.of(new Beneficiario(beneficiaryId, "Teste")));
         AgendaService service = new AgendaService(
                 new AuthorizationMockClient(
                         RestClient.builder(),
@@ -132,7 +130,8 @@ class AgendaServiceTest {
                         new HmacMessageSigner(SECRET),
                         "http://mock-autorizacoes.test"
                 ),
-                repository
+                repository,
+                mock(AuthorizationService.class)
         );
 
         assertThrows(ResourceConflictException.class, () -> service.getAgenda(beneficiaryId));

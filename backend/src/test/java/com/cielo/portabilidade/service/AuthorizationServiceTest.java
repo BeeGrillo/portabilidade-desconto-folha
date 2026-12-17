@@ -126,6 +126,7 @@ class AuthorizationServiceTest {
         );
 
         assertEquals(authorizationId, result);
+        assertEquals("conv_bradesco_01", beneficiary.getConvenioId());
         assertEquals(authorizationId, beneficiary.getAutorizacaoId());
         assertNotNull(beneficiary.getDataAutorizacao());
         verify(repository).save(beneficiary);

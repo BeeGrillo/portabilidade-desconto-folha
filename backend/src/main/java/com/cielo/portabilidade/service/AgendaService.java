@@ -2,9 +2,10 @@ package com.cielo.portabilidade.service;
 
 import com.cielo.portabilidade.api.dto.AgendaLookupRequest;
 import com.cielo.portabilidade.api.dto.AgendaParcelaResponse;
-import com.cielo.portabilidade.entity.Contrato;
+import com.cielo.portabilidade.api.dto.AuthorizationSearchRequest;
+import com.cielo.portabilidade.entity.Beneficiario;
 import com.cielo.portabilidade.entity.StatusParcela;
-import com.cielo.portabilidade.repository.ContratoRepository;
+import com.cielo.portabilidade.repository.BeneficiarioRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 
@@ -21,35 +22,38 @@ public class AgendaService {
     private static final String AGENDA_PATH = "/agenda";
 
     private final AuthorizationMockClient mockClient;
-    private final ContratoRepository contratoRepository;
+    private final BeneficiarioRepository beneficiarioRepository;
+    private final AuthorizationService authorizationService;
 
     public AgendaService(
             AuthorizationMockClient mockClient,
-            ContratoRepository contratoRepository
+            BeneficiarioRepository beneficiarioRepository,
+            AuthorizationService authorizationService
     ) {
         this.mockClient = mockClient;
-        this.contratoRepository = contratoRepository;
+        this.beneficiarioRepository = beneficiarioRepository;
+        this.authorizationService = authorizationService;
     }
 
     public List<AgendaParcelaResponse> getAgenda(UUID beneficiarioId) {
-        List<Contrato> contratos = contratoRepository.findAllByBeneficiario_Id(beneficiarioId);
-        if (contratos.isEmpty()) {
-            throw new ResourceNotFoundException(
-                    "Nenhum contrato encontrado para o beneficiario."
-            );
-        }
-
-        List<String> convenioIds = contratos.stream()
-                .map(Contrato::getConvenioId)
-                .distinct()
-                .toList();
-        if (convenioIds.size() != 1) {
+        Beneficiario beneficiario = beneficiarioRepository.findById(beneficiarioId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Beneficiario nao encontrado."
+                ));
+        String convenioId = beneficiario.getConvenioId();
+        if (convenioId == null || convenioId.isBlank()) {
             throw new ResourceConflictException(
-                    "O beneficiario possui mais de um convenio associado."
+                    "O beneficiario nao possui convenio associado."
             );
         }
+        if (beneficiario.getAutorizacaoId() == null) {
+            authorizationService.search(new AuthorizationSearchRequest(
+                    beneficiarioId.toString(),
+                    convenioId
+            ));
+        }
 
-        return getAgenda(beneficiarioId.toString(), convenioIds.getFirst());
+        return getAgenda(beneficiarioId.toString(), convenioId);
     }
 
     public List<AgendaParcelaResponse> getAgenda(String beneficiarioId, String convenioId) {

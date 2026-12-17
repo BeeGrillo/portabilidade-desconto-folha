@@ -107,6 +107,46 @@ class SolicitacaoStatusProcessorTest {
     }
 
     @Test
+    void persistsOnlyInstallmentsSelectedForTheOperation() throws Exception {
+        UUID selectedParcelaId =
+                UUID.fromString("f4915038-4a63-4a6e-9ef7-04bd4a8f3da1");
+        UUID otherParcelaId =
+                UUID.fromString("95ce91c7-b34d-46c8-9f4b-5ed1bab2c12f");
+        mockStatus("""
+                {"solicitacaoId":"%s","status":"CONFIRMADA"}
+                """.formatted(SOLICITACAO_ID));
+        when(solicitacaoRepository.findSelectedParcelaIdsBySolicitacaoId(SOLICITACAO_ID))
+                .thenReturn(List.of(selectedParcelaId));
+        List<AgendaParcelaResponse> agenda = List.of(
+                new AgendaParcelaResponse(
+                        selectedParcelaId,
+                        CONVENIO_ID,
+                        new BigDecimal("125.50"),
+                        LocalDate.parse("2027-01-10"),
+                        StatusParcela.ABERTA
+                ),
+                new AgendaParcelaResponse(
+                        otherParcelaId,
+                        CONVENIO_ID,
+                        new BigDecimal("125.50"),
+                        LocalDate.parse("2027-02-10"),
+                        StatusParcela.ABERTA
+                )
+        );
+        when(agendaService.getAgenda(BENEFICIARIO_ID.toString(), CONVENIO_ID))
+                .thenReturn(agenda);
+
+        processor.processar(SOLICITACAO_ID);
+
+        verify(persistenceService).aplicarResultado(
+                SOLICITACAO_ID,
+                StatusSolicitacaoPortabilidade.CONFIRMADA,
+                null,
+                List.of(agenda.getFirst())
+        );
+    }
+
+    @Test
     void sendsRejectionToPersistenceWithoutFetchingAgenda() throws Exception {
         mockStatus("""
                 {"solicitacaoId":"%s","status":"REJEITADA",

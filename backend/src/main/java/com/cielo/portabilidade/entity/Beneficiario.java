@@ -19,6 +19,9 @@ public class Beneficiario {
     @Column(name = "nome_beneficiario", nullable = false, length = 150)
     private String nomeBeneficiario;
 
+    @Column(name = "convenio_id", length = 100)
+    private String convenioId;
+
     @Column(name = "autorizacao_id")
     private UUID autorizacaoId;
 
@@ -39,6 +42,14 @@ public class Beneficiario {
 
     public String getNomeBeneficiario() {
         return nomeBeneficiario;
+    }
+
+    public String getConvenioId() {
+        return convenioId;
+    }
+
+    public void setConvenioId(String convenioId) {
+        this.convenioId = convenioId;
     }
 
     public void setNomeBeneficiario(String nomeBeneficiario) {

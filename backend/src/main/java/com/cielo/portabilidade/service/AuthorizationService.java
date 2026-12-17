@@ -52,6 +52,14 @@ public class AuthorizationService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Beneficiario nao encontrado."
                 ));
+        if (
+                beneficiario.getConvenioId() != null
+                && !beneficiario.getConvenioId().equals(request.convenioId())
+        ) {
+            throw new ResourceConflictException(
+                    "O beneficiario ja possui outro convenio associado."
+            );
+        }
 
         AuthorizationMockClient.SignedJsonResponse response = mockClient.postSignedJson(
                 PORTABILITY_PATH,
@@ -76,6 +84,7 @@ public class AuthorizationService {
             );
         }
 
+        beneficiario.setConvenioId(request.convenioId());
         beneficiario.setAutorizacaoId(authorizationId);
         beneficiario.setDataAutorizacao(Instant.now());
         beneficiarioRepository.save(beneficiario);

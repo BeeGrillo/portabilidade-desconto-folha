@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class SolicitacaoStatusProcessor {
@@ -64,12 +65,29 @@ public class SolicitacaoStatusProcessor {
             return;
         }
 
-        List<AgendaParcelaResponse> agenda = status == StatusSolicitacaoPortabilidade.CONFIRMADA
-                ? agendaService.getAgenda(
+        List<AgendaParcelaResponse> agenda = List.of();
+        if (status == StatusSolicitacaoPortabilidade.CONFIRMADA) {
+            agenda = agendaService.getAgenda(
                         snapshot.beneficiarioId().toString(),
                         snapshot.convenioId()
-                )
-                : List.of();
+                );
+            List<UUID> selectedParcelaIds =
+                    solicitacaoRepository.findSelectedParcelaIdsBySolicitacaoId(solicitacaoId);
+            if (!selectedParcelaIds.isEmpty()) {
+                Set<UUID> agendaParcelaIds = agenda.stream()
+                        .map(AgendaParcelaResponse::parcelaId)
+                        .collect(Collectors.toSet());
+                if (!agendaParcelaIds.containsAll(selectedParcelaIds)) {
+                    throw new AuthorizationServiceException(
+                            "A agenda retornada nao contem todas as parcelas da operacao."
+                    );
+                }
+                Set<UUID> selectedIds = Set.copyOf(selectedParcelaIds);
+                agenda = agenda.stream()
+                        .filter(parcela -> selectedIds.contains(parcela.parcelaId()))
+                        .toList();
+            }
+        }
         persistenceService.aplicarResultado(
                 solicitacaoId,
                 status,

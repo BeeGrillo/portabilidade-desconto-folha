@@ -20,6 +20,14 @@ public interface SolicitacaoPortabilidadeRepository
     Optional<SolicitacaoPortabilidade> findByProtocolo(String protocolo);
 
     @Query("""
+            select parcelaId
+            from SolicitacaoPortabilidade solicitacao
+            join solicitacao.parcelaIds parcelaId
+            where solicitacao.id = :id
+            """)
+    List<UUID> findSelectedParcelaIdsBySolicitacaoId(@Param("id") UUID id);
+
+    @Query("""
             select new com.cielo.portabilidade.repository.SolicitacaoStatusSnapshot(
                 solicitacao.id,
                 solicitacao.dataSolicitacao,

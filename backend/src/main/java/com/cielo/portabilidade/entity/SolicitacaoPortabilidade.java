@@ -1,6 +1,8 @@
 package com.cielo.portabilidade.entity;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.CollectionTable;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -16,6 +18,8 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -70,6 +74,29 @@ public class SolicitacaoPortabilidade {
     @Column(name = "motivo_rejeicao", length = 100)
     private String motivoRejeicao;
 
+    @Column(name = "credor_cessionario", columnDefinition = "TEXT")
+    private String credorCessionario;
+
+    @Column(name = "conta_recebimento_banco", columnDefinition = "TEXT")
+    private String contaRecebimentoBanco;
+
+    @Column(name = "conta_recebimento_agencia", columnDefinition = "TEXT")
+    private String contaRecebimentoAgencia;
+
+    @Column(name = "conta_recebimento_conta", columnDefinition = "TEXT")
+    private String contaRecebimentoConta;
+
+    @Column(name = "assinatura", columnDefinition = "TEXT")
+    private String assinatura;
+
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(
+            name = "solicitacao_portabilidade_parcela",
+            joinColumns = @JoinColumn(name = "solicitacao_id")
+    )
+    @Column(name = "parcela_id", nullable = false)
+    private Set<UUID> parcelaIds = new HashSet<>();
+
     protected SolicitacaoPortabilidade() {
     }
 
@@ -83,6 +110,27 @@ public class SolicitacaoPortabilidade {
         this.beneficiario = beneficiario;
         this.convenioId = convenioId;
         this.status = status;
+    }
+
+    public SolicitacaoPortabilidade(
+            String protocolo,
+            Beneficiario beneficiario,
+            String convenioId,
+            StatusSolicitacaoPortabilidade status,
+            String credorCessionario,
+            String contaRecebimentoBanco,
+            String contaRecebimentoAgencia,
+            String contaRecebimentoConta,
+            String assinatura,
+            Set<UUID> parcelaIds
+    ) {
+        this(protocolo, beneficiario, convenioId, status);
+        this.credorCessionario = credorCessionario;
+        this.contaRecebimentoBanco = contaRecebimentoBanco;
+        this.contaRecebimentoAgencia = contaRecebimentoAgencia;
+        this.contaRecebimentoConta = contaRecebimentoConta;
+        this.assinatura = assinatura;
+        this.parcelaIds = new HashSet<>(parcelaIds);
     }
 
     @PrePersist
@@ -151,5 +199,9 @@ public class SolicitacaoPortabilidade {
 
     public void setMotivoRejeicao(String motivoRejeicao) {
         this.motivoRejeicao = motivoRejeicao;
+    }
+
+    public Set<UUID> getParcelaIds() {
+        return Set.copyOf(parcelaIds);
     }
 }

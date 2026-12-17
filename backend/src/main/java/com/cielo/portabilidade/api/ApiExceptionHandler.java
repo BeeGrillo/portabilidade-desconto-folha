@@ -1,6 +1,7 @@
 package com.cielo.portabilidade.api;
 
 import com.cielo.portabilidade.service.AuthorizationServiceException;
+import com.cielo.portabilidade.service.InvalidOperationRequestException;
 import com.cielo.portabilidade.service.ResourceConflictException;
 import com.cielo.portabilidade.service.ResourceNotFoundException;
 import org.springframework.http.HttpStatus;
@@ -10,6 +11,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    @ExceptionHandler(InvalidOperationRequestException.class)
+    public ResponseEntity<ApiError> handleInvalidOperationRequestException(
+            InvalidOperationRequestException exception
+    ) {
+        return ResponseEntity.badRequest().body(new ApiError(exception.getMessage()));
+    }
 
     @ExceptionHandler(AuthorizationServiceException.class)
     public ResponseEntity<ApiError> handleAuthorizationServiceException(

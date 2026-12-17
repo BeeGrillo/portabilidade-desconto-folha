@@ -52,7 +52,17 @@ Existindo uma autorização para o par beneficiarioId e convenioId, na visualiza
         O backend confirma que a autorização existe e cria a solicitação com status PENDENTE.
         Retorna 201 com { "protocolo": "UUID" }; o UUID da solicitação é interno.
 
-A agenda do contrato é uma consulta separada em GET /api/beneficiarios/{beneficiarioId}/agenda. Ela retorna parcelaId (UUID), convenioId (UUID), valor (número), dataDesconto (YYYY-MM-DD) e status. Antes de existir contrato local, o backend retorna 404.
+A API de operação de portabilidade também aceita POST /api/operacoes-portabilidade com:
+    beneficiarioId: UUID
+    parcelas: UUID[]
+    credorCessionario: string
+    contaRecebimento: { banco: string, agencia: string, conta: string }
+    assinatura: string (valor opaco obrigatório; não validado criptograficamente)
+Retorna 202 com { "protocolo": "UUID" }. Os IDs de parcela devem estar na agenda autorizada do beneficiário.
+GET /api/operacoes-portabilidade/{protocolo} retorna 200 com status e motivoRejeicao.
+O status fica PENDENTE até o processamento periódico. O backend mantém a rota /api/solicitacoes usada pela tela atual.
+
+A agenda é consultada em GET /api/beneficiarios/{beneficiarioId}/agenda. O convenioId é associado ao beneficiário e preenchido pelo cadastro local ou ao registrar uma autorização. A API exige autorização e consulta o mock mesmo antes de existir contrato local. Retorna parcelaId (UUID), convenioId, valor (número), dataDesconto (YYYY-MM-DD) e status.
 
 ## Tela de acompanhar solicitação
 

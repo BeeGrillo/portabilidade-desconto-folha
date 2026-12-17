@@ -1,6 +1,7 @@
 CREATE TABLE beneficiario (
     beneficiario_id UUID PRIMARY KEY,
     nome_beneficiario VARCHAR(150) NOT NULL,
+    convenio_id VARCHAR(100),
     autorizacao_id UUID DEFAULT NULL,
     data_autorizacao TIMESTAMPTZ NULL
 );
@@ -26,6 +27,11 @@ CREATE TABLE solicitacao_portabilidade (
     data_atualizacao TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     status VARCHAR(12) NOT NULL,
     motivo_rejeicao VARCHAR(100),
+    credor_cessionario TEXT,
+    conta_recebimento_banco TEXT,
+    conta_recebimento_agencia TEXT,
+    conta_recebimento_conta TEXT,
+    assinatura TEXT,
     CONSTRAINT solicitacao_portabilidade_status_check
         CHECK (status IN ('PENDENTE', 'CONFIRMADA', 'REJEITADA')),
     CONSTRAINT solicitacao_portabilidade_contrato_check
@@ -43,6 +49,13 @@ CREATE TABLE solicitacao_portabilidade (
         ),
     CONSTRAINT solicitacao_portabilidade_datas_check
         CHECK (data_atualizacao >= data_solicitacao)
+);
+
+CREATE TABLE solicitacao_portabilidade_parcela (
+    solicitacao_id UUID NOT NULL
+        REFERENCES solicitacao_portabilidade(solicitacao_id) ON DELETE CASCADE,
+    parcela_id UUID NOT NULL,
+    PRIMARY KEY (solicitacao_id, parcela_id)
 );
 
 CREATE INDEX solicitacao_portabilidade_atualizacao_idx
